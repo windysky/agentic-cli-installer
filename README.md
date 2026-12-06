@@ -1,4 +1,4 @@
-# Agentic CLI Installer v1.15.2
+# Agentic CLI Installer v1.16.0
 
 **Last Modified:** December 5, 2026
 
@@ -99,7 +99,7 @@ Note: Run the Windows installer from an Anaconda Prompt with a non-base conda en
 | [Claude Code CLI](https://github.com/anthropics/claude-code) | `claude-code` | native | [Official installer](https://claude.ai/install.sh) |
 | [OpenAI Codex CLI](https://github.com/openai/codex) | `@openai/codex` | npm | `npm install -g @openai/codex` |
 | [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli) | `antigravity` | native | `curl -fsSL https://antigravity.google/cli/install.sh | bash` |
-| [OpenCode AI CLI](https://github.com/opencode-ai/opencode) | `opencode-ai` | npm | `npm install -g opencode-ai` |
+| [OpenCode CLI](https://github.com/opencode-ai/opencode) | `@opencode/cli` | npm | `npm install -g @opencode/cli` |
 | [OpenCode - oh-my-opencode](https://github.com/opencode-ai/oh-my-opencode) | `oh-my-opencode` | addon | `bunx oh-my-opencode install [--flags]` |
 
 Note: on Linux/WSL, npm installs run through the nvm npm at `~/.local/bin/npm`. After an npm tool is installed or updated, leftover copies of it inside conda environments are listed and can be removed on request (asks `[y/N]`, defaults to No). On Windows, npm installs use the active conda environment's npm/Node (no system npm). No uv-managed tools are included.
@@ -225,6 +225,11 @@ Backup location: ~/.local/bin.backup
 
 ## Change Log
 
+### v1.16.0 - December 6, 2026
+
+- **OpenCode moves to `@opencode/cli`**: the menu installs and updates OpenCode 2.x (`@opencode/cli`) instead of 1.x (`opencode-ai`). Both ship the `opencode` bin, so npm refuses to install one next to the other. The installer removes the legacy `opencode-ai` package before the install and stops with an error if that removal fails; Windows does the same before every `@opencode/cli` install or update.
+- **A broken npm tool is offered for an update**: an npm tool that is installed but does not run shows as `<version> (broken)` in the Linux/WSL menu and is selected for an update by default, which reinstalls it with its install script allowed. The Windows installer refuses oh-my-opencode unless `opencode --version` succeeds.
+
 ### v1.15.2 - December 5, 2026
 
 - **Antigravity "upgrade" upgrades**: Google's `install.sh` never overwrites an existing `agy`, so the upgrade used to change nothing and still report success. An existing `agy` is now updated with its own `agy update`, and the version is read again afterwards (Linux/WSL).
@@ -233,7 +238,7 @@ Backup location: ~/.local/bin.backup
 
 ### v1.15.1 - December 5, 2026
 
-- **npm installs run the package's install script again (npm 11.17+)**: npm 11.17 and newer skip a package's own install script during a global install unless the package is allow-listed, and still exit 0. The installer could therefore print `SUCCESS` while `opencode` was unusable — a 479-byte placeholder binary, `opencode --version` failing with "opencode-ai's postinstall script was not run". Every npm install and update now passes `--allow-scripts=<package name>` in `install_coding_tools.sh` and `migrate_npm_to_nvm.sh`; `install_coding_tools.bat` passes it when the conda environment's npm is 11.17 or newer.
+- **npm installs run the package's install script again (npm 11.17+)**: npm 11.17 and newer skip a package's own install script during a global install unless the package is allow-listed, and still exit 0. The installer could therefore print `SUCCESS` while `opencode` was unusable, with `opencode --version` failing with "@opencode/cli's postinstall script was not run". Every npm install and update now passes `--allow-scripts=<package name>` in `install_coding_tools.sh` and `migrate_npm_to_nvm.sh`; `install_coding_tools.bat` passes it when the conda environment's npm is 11.17 or newer.
 - **oh-my-opencode shows as installed**: the plugin registers itself under the name `oh-my-openagent`, which the installer did not recognize, so the addon always showed "Not Installed". Both names are now accepted, on Linux/WSL and on Windows.
 - **oh-my-opencode installs again**: the addon's install command requires a `--gemini` value, which the installer had stopped passing in v1.12.0. A fresh install failed validation, and so did the reinstall step of an upgrade. The installer passes `--gemini=no` again.
 

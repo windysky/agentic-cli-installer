@@ -3,11 +3,11 @@ setlocal EnableDelayedExpansion
 set "SCRIPT_DIR=%~dp0"
 
 REM ###############################################
-REM Agentic Coders Installer v1.15.2
+REM Agentic Coders Installer v1.16.0
 REM Interactive installer for AI coding CLI tools
 REM Windows version (run in Anaconda Prompt or CMD)
 REM
-REM Recent improvements (v1.7.13-v1.15.2):
+REM Recent improvements (v1.7.13-v1.16.0):
 REM - v1.12.0: Replace retired Gemini CLI with Antigravity CLI (native agy installer);
 REM            purge Gemini CLI entry + oh-my-opencode --gemini auto-detect + static --gemini=no
 REM            (--gemini=no is the documented default; omitting it is safe and Gemini CLI is retired.
@@ -69,6 +69,12 @@ REM   own agy update because the official install.sh never overwrites a binary, 
 REM   been a no-op that reported success. That script also runs an installed npm tool once and
 REM   reports a command that fails. This file: five PowerShell calls used a form whose argument
 REM   never bound, which left the Claude Code Authenticode check inert; they now bind it.
+REM - v1.16.0: OpenCode row moves to the 2.x npm package @opencode/cli (was opencode-ai).
+REM   Both ship the opencode bin, so npm refuses to install one next to the other (EEXIST):
+REM   opencode-ai is uninstalled before every @opencode/cli install or update (a no-op
+REM   when it is not installed), and a failed uninstall stops the install.
+REM   The oh-my-opencode addon now needs an opencode that actually runs (opencode --version),
+REM   not only one on PATH.
 
 REM Runtime flags (also configurable via env vars):
 REM   --yes, -y       Non-interactive mode (auto-proceed with defaults)
@@ -143,7 +149,7 @@ set "TOOL_1=claude-code|native|claude-code|Claude Code CLI"
 set "TOOL_2=moai-adk|native|moai-adk|MoAI Agent Development Kit"
 set "TOOL_3=@openai/codex|npm|@openai/codex|OpenAI Codex CLI"
 set "TOOL_4=antigravity|native|antigravity|Antigravity CLI"
-set "TOOL_5=opencode-ai|npm|opencode-ai|OpenCode AI CLI"
+set "TOOL_5=@opencode/cli|npm|@opencode/cli|OpenCode CLI"
 set "TOOL_6=oh-my-opencode|addon|oh-my-opencode|OpenCode - oh-my-opencode"
 
 REM Action states (constants are a reference key; comparisons below use literals): 0=skip, 1=install, 2=remove, 3=upgrade
@@ -209,10 +215,10 @@ set "DESC_4=Antigravity CLI"
 set "BIN_4=agy"
 set "VERARG_4=--version"
 
-set "NAME_5=OpenCode AI CLI"
+set "NAME_5=OpenCode CLI"
 set "MGR_5=npm"
-set "PKG_5=opencode-ai"
-set "DESC_5=OpenCode AI CLI"
+set "PKG_5=@opencode/cli"
+set "DESC_5=OpenCode CLI"
 set "BIN_5=opencode"
 set "VERARG_5=--version"
 
@@ -1766,7 +1772,7 @@ if "%DEBUG%"=="1" (
     cls
 )
 call :print_banner_sep
-echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.15.2%NC%
+echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.16.0%NC%
 echo Toggle: %CYAN%skip%NC% -^> %GREEN%install%NC%/%CYAN%upgrade%NC% -^> %RED%remove%NC%  Input: 1,3,5  Enter/P=proceed  Q=quit
 call :print_banner_sep
 echo.
@@ -1883,7 +1889,7 @@ for /L %%i in (1,1,%TOOLS_COUNT%) do (
     call set "pkg=%%PKG_%%i%%"
     call set "pkg=%%pkg%%"
     if /I "!pkg!"=="oh-my-opencode" set "oh_idx=%%i"
-    if /I "!pkg!"=="opencode-ai" set "opencode_idx=%%i"
+    if /I "!pkg!"=="@opencode/cli" set "opencode_idx=%%i"
 )
 
 if "%oh_idx%"=="0" exit /b 0
@@ -1892,7 +1898,7 @@ if "%opencode_idx%"=="0" exit /b 0
 call set "oh_act=%%ACT_%oh_idx%%%"
 call set "oh_act=%%oh_act%%"
 
-REM If oh-my-opencode is selected for install or upgrade, ensure opencode-ai is installed first.
+REM If oh-my-opencode is selected for install or upgrade, ensure @opencode/cli is installed first.
 REM (Matches .sh, which fires for both install and upgrade; uses delayed expansion so the
 REM values set by `call set` inside the block are read at runtime, not parse time.)
 set "oh_wants_dep=0"
@@ -1907,7 +1913,7 @@ if "!oh_wants_dep!"=="1" (
         if "!op_act!"=="0" (
             set "ACT_%opencode_idx%=1"
             set "SEL_%opencode_idx%=1"
-            echo %BLUE%[INFO]%NC% Auto-selected OpenCode AI CLI ^(required for oh-my-opencode^)
+            echo %BLUE%[INFO]%NC% Auto-selected OpenCode CLI ^(required for oh-my-opencode^)
         )
     )
 )
@@ -2333,7 +2339,15 @@ set "remove_fail=0"
 :install_tool_addon_ohmy
 	where opencode >nul 2>nul
 	if errorlevel 1 (
-		echo   %RED%[ERROR]%NC% Cannot install oh-my-opencode: opencode-ai must be installed first.
+		echo   %RED%[ERROR]%NC% Cannot install oh-my-opencode: @opencode/cli must be installed first.
+		exit /b 1
+	)
+	REM Being on PATH is not enough: an npm install can leave an opencode that only
+	REM prints an error (its install script did not run). `call` returns control to
+	REM this file when opencode resolves to opencode.cmd.
+	call opencode --version >nul 2>nul
+	if errorlevel 1 (
+		echo   %RED%[ERROR]%NC% Cannot install oh-my-opencode: @opencode/cli is installed but does not run. Select it for an update first.
 		exit /b 1
 	)
 	if /I "!inst!"=="Not Installed" (
@@ -2821,6 +2835,8 @@ exit /b 0
 		echo   Installing via npm...
 		call :resolve_conda_npm
 		if errorlevel 1 exit /b 1
+		call :remove_legacy_opencode_ai
+		if errorlevel 1 exit /b 1
 		call :npm_allow_scripts_flag "!pkg!" NPM_SCRIPTS_FLAG
 		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!"
 		call "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!"
@@ -2832,12 +2848,33 @@ exit /b 0
 		echo   Updating via npm...
 		call :resolve_conda_npm
 		if errorlevel 1 exit /b 1
+		call :remove_legacy_opencode_ai
+		if errorlevel 1 exit /b 1
 		call :npm_allow_scripts_flag "!pkg!@latest" NPM_SCRIPTS_FLAG
 		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!@latest"
 		call "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!@latest"
 		set "RC=%errorlevel%"
 		if not "%RC%"=="0" exit /b %RC%
 		exit /b 0
+
+:remove_legacy_opencode_ai
+REM Called by :install_tool_npm_install / :install_tool_npm_update with pkg and
+REM CONDA_NPM set. @opencode/cli (OpenCode 2.x) replaces opencode-ai (1.x); both
+REM ship the opencode bin, so npm refuses to install one next to the other
+REM (EEXIST). The legacy package is uninstalled before every @opencode/cli
+REM install or update. For a package that is not installed that is a no-op
+REM that exits 0 (npm 10.9 through 12.2), so this needs no lookup: it does not
+REM depend on :get_installed_npm_version, which returns nothing while the
+REM conda npm is npm.cmd. Other packages are left alone. Exits 1 when the
+REM uninstall fails.
+if /I not "!pkg!"=="@opencode/cli" exit /b 0
+echo   Removing any legacy OpenCode 1.x package ^(opencode-ai^)...
+call "!CONDA_NPM!" uninstall -g opencode-ai
+if errorlevel 1 (
+	echo   %RED%[ERROR]%NC% Failed to remove a legacy opencode-ai package, so @opencode/cli was not installed or updated: npm would refuse it while both ship the opencode bin. Remove it by hand: npm uninstall -g opencode-ai
+	exit /b 1
+)
+exit /b 0
 
 :install_oh_my_opencode
 		REM Check if plugin is already registered

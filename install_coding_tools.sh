@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #############################################
-# Agentic Coders Installer v1.15.2
+# Agentic Coders Installer v1.16.0
 # Interactive installer for AI coding CLI tools
 #
 # Version history: v1.7.6 added security improvements, v1.7.12 fixed oh-my-opencode version detection
@@ -53,6 +53,22 @@ set -euo pipefail
 #         `conda install` into the active env (gh / jq) are skipped there. Leftover copies of
 #         an npm tool inside conda envs are reported and removable on consent [y/N].
 #         Windows .bat unchanged (still conda-scoped).
+# v1.16.0 OpenCode row moves to the 2.x npm package. (1) The menu installs
+#         `@opencode/cli` (OpenCode 2.x) instead of `opencode-ai` (1.x, last
+#         release 1.19.6). Both ship the `opencode` bin, so npm refuses to
+#         install one next to the other (EEXIST): the installer removes the
+#         legacy `opencode-ai` package before the install, on the install and
+#         the update path, and stops with an error when that removal fails.
+#         (2) An npm tool that is listed with its version but whose command does
+#         not run (npm >= 11.17 skipped its install script) shows as
+#         "<version> (broken)" and is selected for an update by default, which
+#         reinstalls it with the script allowed (v1.15.1 could not repair such
+#         an install). Selecting oh-my-opencode also selects `@opencode/cli`
+#         when it is not installed OR broken. migrate_npm_to_nvm.sh manages
+#         `@opencode/cli` instead of `opencode-ai`. The Windows .bat installs
+#         the same row, uninstalls the legacy package before every install or
+#         update (a no-op when it is absent), and requires an `opencode` that
+#         actually runs before the addon.
 # v1.15.2 bug-fix release. (1) Antigravity "upgrade" changed nothing: the official
 #         install.sh never overwrites an existing ~/.local/bin/agy (it prints a
 #         notice and exits 0), so the installer reported success on a no-op. An
@@ -144,7 +160,7 @@ declare -a TOOLS=(
     "moai-adk|native|moai-adk|MoAI Agent Development Kit"
     "@openai/codex|npm|@openai/codex|OpenAI Codex CLI"
     "antigravity|native|antigravity|Antigravity CLI"
-    "opencode-ai|npm|opencode-ai|OpenCode AI CLI"
+    "@opencode/cli|npm|@opencode/cli|OpenCode CLI"
     "oh-my-opencode|addon|oh-my-opencode|OpenCode - oh-my-opencode"
 )
 
@@ -731,6 +747,20 @@ npm_global_install() {
         name="${BASH_REMATCH[1]}"
     fi
     "$npm_bin" install -g --allow-scripts="$name" "$spec"
+}
+
+# The older package that $1 replaces, if any: "@opencode/cli" (OpenCode 2.x)
+# replaces "opencode-ai" (1.x). Both ship the `opencode` bin, so npm refuses to
+# install one into a prefix that holds the other (EEXIST: file already exists),
+# and upstream's docs say to remove the V1 package first. install_tool removes
+# it before the install. Prints nothing for a package without such a
+# predecessor. Always exits 0.
+# Usage: npm_legacy_conflict <pkg>
+npm_legacy_conflict() {
+    case "$1" in
+        @opencode/cli) printf '%s\n' "opencode-ai" ;;
+    esac
+    return 0
 }
 
 # True (exit 0) when the command of an installed npm package actually runs.
@@ -1962,6 +1992,15 @@ get_tool_version() {
             ;;
         npm)
             installed=$(get_installed_npm_version "$pkg")
+            # npm lists a package with its version even when its install script
+            # was skipped and the command fails (see npm_tool_runs). Mark it, so
+            # the menu does not paint it as up to date and skip it: a broken
+            # install is selected for an update, which reinstalls the package
+            # with the script allowed. The helper's own failure output is not
+            # wanted here.
+            if [[ -n "$installed" ]] && ! npm_tool_runs "$pkg" >/dev/null 2>&1; then
+                installed="$installed (broken)"
+            fi
             ;;
         npm-self)
             installed=$(get_installed_npm_self_version)
@@ -2558,7 +2597,9 @@ initialize_tools() {
         # For regular tools: select only if update available (not new installs)
         local status
         status=$(version_compare "$installed" "$latest")
-        if [[ "$status" == "update" ]]; then
+        # A broken install ("<version> (broken)", see get_tool_version) compares
+        # as current, but it must be reinstalled: select it for an update.
+        if [[ "$status" == "update" || "$installed" == *" (broken)" ]]; then
             SELECTED+=(1)
             # Use "upgrade" action for installed tools, "install" for new
             if [[ "$installed" == "Not Installed" ]]; then
@@ -2583,7 +2624,7 @@ render_menu() {
     clear_screen
 
     print_box_header \
-        "Agentic Coders CLI Installer v1.15.2" \
+        "Agentic Coders CLI Installer v1.16.0" \
         "Toggle: skip->install/upgrade->remove | Input: 1,3,5 | Enter/P=proceed | Q=quit"
 
     print_section "MENU"
@@ -2805,18 +2846,26 @@ parse_selection() {
         fi
     done
 
-    # Dependency resolution: if oh-my-opencode is selected, ensure opencode-ai is selected
+    # Dependency resolution: if oh-my-opencode is selected, ensure @opencode/cli is selected
     for i in "${!TOOL_NAMES[@]}"; do
         if [[ "${TOOL_NAMES[$i]}" == "oh-my-opencode" && "${SELECTED[$i]}" -eq 1 ]]; then
-            # Find opencode-ai index
+            # Find the base package index
             for j in "${!TOOL_NAMES[@]}"; do
-                if [[ "${TOOL_NAMES[$j]}" == "opencode-ai" ]]; then
+                if [[ "${TOOL_NAMES[$j]}" == "@opencode/cli" ]]; then
                     local opencode_installed="${INSTALLED_VERSIONS[$j]}"
-                    # If opencode-ai is not installed, automatically select it
+                    # The addon needs a working opencode. Auto-select when the
+                    # base is not installed, or installed but broken (its
+                    # command does not run): an update reinstalls the package
+                    # with its install script allowed. A healthy base is left as
+                    # it is.
                     if [[ "$opencode_installed" == "Not Installed" ]]; then
                         SELECTED[$j]=1
                         TOOL_ACTIONS[$j]="install"
-                        log_info "Auto-selected opencode-ai (required for oh-my-opencode)"
+                        log_info "Auto-selected @opencode/cli (required for oh-my-opencode)"
+                    elif ! npm_tool_runs "@opencode/cli" >/dev/null 2>&1; then
+                        SELECTED[$j]=1
+                        TOOL_ACTIONS[$j]="upgrade"
+                        log_info "Auto-selected @opencode/cli for an update (installed but not working; required for oh-my-opencode)"
                     fi
                     break
                 fi
@@ -3087,6 +3136,23 @@ install_tool() {
                 log_error "nvm npm (~/.local/bin/npm) not usable: ${_NPM_RESOLVE_ERROR:-unknown}. npm tools must use nvm npm (~/.local/bin/npm)."
                 return 1
             fi
+            # Remove the older package this one replaces (npm_legacy_conflict)
+            # first, on the install AND the update path: npm refuses to install
+            # the two side by side (EEXIST over their shared bin). An absent
+            # legacy package prints no version and nothing is removed.
+            local legacy_pkg=""
+            legacy_pkg=$(npm_legacy_conflict "$pkg" || true)
+            if [[ -n "$legacy_pkg" ]]; then
+                local legacy_version=""
+                legacy_version=$(get_installed_npm_version "$legacy_pkg" || true)
+                if [[ -n "$legacy_version" ]]; then
+                    printf "Removing legacy OpenCode 1.x package (%s)...\n" "$legacy_pkg"
+                    if ! "$npm_bin" uninstall -g "$legacy_pkg"; then
+                        log_error "Failed to remove the legacy ${legacy_pkg} package, so ${name} was not installed: npm would refuse it while both ship the opencode bin. Remove it by hand with: ${npm_bin} uninstall -g ${legacy_pkg}"
+                        return 1
+                    fi
+                fi
+            fi
             if [[ "$installed_version" == "Not Installed" ]]; then
                 printf "Installing via nvm npm (~/.local/bin/npm)...\n"
                 if npm_global_install "$npm_bin" "$pkg"; then
@@ -3119,11 +3185,11 @@ install_tool() {
             ;;
         addon)
             # Addon manager: for optional add-ons like oh-my-opencode
-            # Check if the base package is installed (opencode-ai for oh-my-opencode)
+            # Check if the base package is installed (@opencode/cli for oh-my-opencode)
             local base_package=""
             local base_check_cmd=""
             if [[ "$pkg" == "oh-my-opencode" ]]; then
-                base_package="opencode-ai"
+                base_package="@opencode/cli"
                 base_check_cmd="opencode --version"
             fi
 

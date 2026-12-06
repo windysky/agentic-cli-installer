@@ -21,7 +21,7 @@ BACKUP="$HOME/.local/bin.backup"
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 TS=$(date +%Y%m%d_%H%M%S)
 # Packages install_coding_tools.sh (v1.15.0+) manages through ~/.local/bin/npm.
-MANAGED=(@openai/codex opencode-ai oh-my-opencode @anthropic-ai/sandbox-runtime @ast-grep/cli @playwright/cli)
+MANAGED=(@openai/codex @opencode/cli oh-my-opencode @anthropic-ai/sandbox-runtime @ast-grep/cli @playwright/cli)
 
 mkdir -p "$BACKUP"
 LOG="$BACKUP/migrate_npm_to_nvm.$TS.log"

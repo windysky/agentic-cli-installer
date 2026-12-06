@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.16.0] - 2026-12-06
+
+### Changed
+
+- **OpenCode moves to the 2.x npm package** (`install_coding_tools.sh`, `install_coding_tools.bat`, `migrate_npm_to_nvm.sh`): the menu installs and updates `@opencode/cli` instead of `opencode-ai` (1.x, last release 1.19.6). Both ship the `opencode` bin, so npm refuses to install one next to the other (`EEXIST: file already exists`). On Linux/WSL the installer removes the legacy `opencode-ai` package when npm lists it, before the install, on both the install and the update path, and stops with an error when that removal fails. The Windows `.bat` uninstalls the legacy package before every `@opencode/cli` install or update as well; for a package that is not installed that is a no-op (checked on npm 10.9, 11.6, 11.8, 11.20 and 12.2).
+
+### Added
+
+- **An installed-but-broken npm tool shows as broken and is repaired** (`install_coding_tools.sh`): a package that npm lists with its version but whose command does not run (npm 11.17+ skipped its install script) shows as `<version> (broken)` in the menu and is selected for an update by default; the update reinstalls it with the script allowed. Selecting oh-my-opencode also selects `@opencode/cli` when it is not installed or broken.
+- **The Windows addon base must actually run** (`install_coding_tools.bat`): oh-my-opencode is refused unless `opencode --version` succeeds, not only when an `opencode` is on PATH.
+
 ## [1.15.2] - 2026-12-05
 
 ### Fixed
