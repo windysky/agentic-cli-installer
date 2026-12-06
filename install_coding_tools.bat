@@ -3,11 +3,11 @@ setlocal EnableDelayedExpansion
 set "SCRIPT_DIR=%~dp0"
 
 REM ###############################################
-REM Agentic Coders Installer v1.15.1
+REM Agentic Coders Installer v1.15.2
 REM Interactive installer for AI coding CLI tools
 REM Windows version (run in Anaconda Prompt or CMD)
 REM
-REM Recent improvements (v1.7.13-v1.15.1):
+REM Recent improvements (v1.7.13-v1.15.2):
 REM - v1.12.0: Replace retired Gemini CLI with Antigravity CLI (native agy installer);
 REM            purge Gemini CLI entry + oh-my-opencode --gemini auto-detect + static --gemini=no
 REM            (--gemini=no is the documented default; omitting it is safe and Gemini CLI is retired.
@@ -64,6 +64,11 @@ REM   broken tool. Every global npm install now passes --allow-scripts=<package 
 REM   when the conda npm is 11.17 or newer. oh-my-opencode detection now also accepts the
 REM   "oh-my-openagent" plugin name it registers in opencode.json, which read as Not Installed.
 REM   The addon's install command requires --gemini, so the flag builder passes --gemini=no again.
+REM - v1.15.2: Linux/WSL install_coding_tools.sh: an existing Antigravity CLI is updated with its
+REM   own agy update because the official install.sh never overwrites a binary, so the upgrade had
+REM   been a no-op that reported success. That script also runs an installed npm tool once and
+REM   reports a command that fails. This file: five PowerShell calls used a form whose argument
+REM   never bound, which left the Claude Code Authenticode check inert; they now bind it.
 
 REM Runtime flags (also configurable via env vars):
 REM   --yes, -y       Non-interactive mode (auto-proceed with defaults)
@@ -847,10 +852,10 @@ if not exist "%sig_path%" exit /b 0
 
 set "SIG_STATUS="
 set "SIG_SUBJECT="
-for /f "delims=" %%s in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($p); $ErrorActionPreference='SilentlyContinue'; $sig = Get-AuthenticodeSignature -LiteralPath $p; if ($sig) { $sig.Status }" -p "%sig_path%" 2^>nul') do (
+for /f "delims=" %%s in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($p); $ErrorActionPreference='SilentlyContinue'; $sig = Get-AuthenticodeSignature -LiteralPath $p; if ($sig) { $sig.Status } }" "%sig_path%" 2^>nul') do (
     if not "%%s"=="" if not defined SIG_STATUS set "SIG_STATUS=%%s"
 )
-for /f "delims=" %%s in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($p); $ErrorActionPreference='SilentlyContinue'; $sig = Get-AuthenticodeSignature -LiteralPath $p; if ($sig -and $sig.SignerCertificate) { $sig.SignerCertificate.Subject }" -p "%sig_path%" 2^>nul') do (
+for /f "delims=" %%s in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($p); $ErrorActionPreference='SilentlyContinue'; $sig = Get-AuthenticodeSignature -LiteralPath $p; if ($sig -and $sig.SignerCertificate) { $sig.SignerCertificate.Subject } }" "%sig_path%" 2^>nul') do (
     if not "%%s"=="" if not defined SIG_SUBJECT set "SIG_SUBJECT=%%s"
 )
 
@@ -1118,7 +1123,7 @@ call :find_opencode_config
 if not defined OPENCODE_CONFIG exit /b 0
 
 REM Try PowerShell first for proper JSON parsing
-for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($p); try { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; $arr = $j.plugin; if ($arr) { foreach($x in $arr) { if ($x -like 'oh-my-opencode*' -or $x -like 'oh-my-openagent*') { Write-Output $x; break } } } } catch { }" -p "%OPENCODE_CONFIG%" 2^>nul') do (
+for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($p); try { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; $arr = $j.plugin; if ($arr) { foreach($x in $arr) { if ($x -like 'oh-my-opencode*' -or $x -like 'oh-my-openagent*') { Write-Output $x; break } } } } catch { } }" "%OPENCODE_CONFIG%" 2^>nul') do (
     if not "%%v"=="" if not defined %outvar% set "%outvar%=%%v"
 )
 
@@ -1143,7 +1148,7 @@ if not defined PLUGIN_SPEC exit /b 0
 
 REM If the plugin spec includes an explicit version (oh-my-opencode@x.y.z), prefer that.
 set "PLUGIN_VER="
-for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($s); if ($s -match '^(?:oh-my-opencode|oh-my-openagent)@(.+)$') { $Matches[1] }" -s "%PLUGIN_SPEC%" 2^>nul') do (
+for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($s); if ($s -match '^(?:oh-my-opencode|oh-my-openagent)@(.+)$') { $Matches[1] } }" "%PLUGIN_SPEC%" 2^>nul') do (
     if not "%%v"=="" if not defined PLUGIN_VER set "PLUGIN_VER=%%v"
 )
 if defined PLUGIN_VER (
@@ -1170,7 +1175,7 @@ if not defined %outvar% (
             )
         )
         if not defined %outvar% if exist "!CACHE_MOD_PKG!" (
-            for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($p); $ErrorActionPreference='SilentlyContinue'; if (Test-Path $p) { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; if ($j -and $j.version) { $j.version } }" -p "!CACHE_MOD_PKG!" 2^>nul') do (
+            for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($p); $ErrorActionPreference='SilentlyContinue'; if (Test-Path $p) { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; if ($j -and $j.version) { $j.version } } }" "!CACHE_MOD_PKG!" 2^>nul') do (
                 if not "%%v"=="" if not defined %outvar% set "%outvar%=%%v"
             )
         )
@@ -1761,7 +1766,7 @@ if "%DEBUG%"=="1" (
     cls
 )
 call :print_banner_sep
-echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.15.1%NC%
+echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.15.2%NC%
 echo Toggle: %CYAN%skip%NC% -^> %GREEN%install%NC%/%CYAN%upgrade%NC% -^> %RED%remove%NC%  Input: 1,3,5  Enter/P=proceed  Q=quit
 call :print_banner_sep
 echo.

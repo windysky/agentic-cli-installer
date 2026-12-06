@@ -1,4 +1,4 @@
-# Agentic CLI Installer v1.15.1
+# Agentic CLI Installer v1.15.2
 
 **Last Modified:** December 5, 2026
 
@@ -224,6 +224,12 @@ Backup location: ~/.local/bin.backup
 ```
 
 ## Change Log
+
+### v1.15.2 - December 5, 2026
+
+- **Antigravity "upgrade" upgrades**: Google's `install.sh` never overwrites an existing `agy`, so the upgrade used to change nothing and still report success. An existing `agy` is now updated with its own `agy update`, and the version is read again afterwards (Linux/WSL).
+- **Windows PowerShell lookups work again**: five `powershell` calls in `install_coding_tools.bat` never received their argument, which left the Claude Code Authenticode check and the oh-my-opencode lookups inert. With the repaired call a real `claude.exe` reads as `Valid`.
+- **A broken tool is not a success**: after an npm tool is installed or updated, its command is run once with `--version`; a command that fails is reported as a failure with the tool's own output. The oh-my-opencode addon is refused when `opencode --version` fails.
 
 ### v1.15.1 - December 5, 2026
 

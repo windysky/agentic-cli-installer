@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.2] - 2026-12-05
+
+### Fixed
+
+- **Antigravity "upgrade" now actually upgrades** (`install_coding_tools.sh`): the official `install.sh` never overwrites an existing `~/.local/bin/agy` — it prints a notice and exits 0 — so the installer's upgrade changed nothing while reporting it as upgraded. An existing `agy` is now updated through its own `agy update` subcommand, the version is re-read afterwards, and a failed update is reported as a failure together with the tool's own output. A fresh install still uses the native installer. The Windows `.bat` Antigravity path is unchanged.
+- **Windows PowerShell lookups work again** (`install_coding_tools.bat`): five `powershell -Command "param($p)…" -p "value"` calls never bound their argument (PowerShell 5.1 treats `-p` as a command, so `$p` stayed null). The Claude Code Authenticode check therefore always ended at "could not be verified" and never reached its `Valid` or `HashMismatch` branches, and the oh-my-opencode plugin-spec, pinned-version and cache lookups always fell back to `findstr`. The calls now use `& { param($p) … } "value"`. Measured on a real `claude.exe`: the old form left the status empty, the new form reads `Valid`.
+- **A global npm install must produce a working command** (`install_coding_tools.sh`): after an npm tool is installed or updated, its command is run once with `--version` (bounded to 20 seconds). When it fails, the installer prints the tool's own output and reports a failure instead of `SUCCESS`. The check covers the npm tools the menu installs (`@openai/codex`, `opencode-ai`); a package without a command cannot be checked and is not failed.
+- **The oh-my-opencode addon needs a working `opencode`** (`install_coding_tools.sh`): the addon is now refused when `opencode --version` fails, not only when `opencode` is missing. The earlier check asked only whether a command of that name was on PATH, and its run test looked for a command literally named `opencode --version`.
+
 ## [1.15.1] - 2026-12-05
 
 ### Fixed

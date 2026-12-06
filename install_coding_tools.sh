@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #############################################
-# Agentic Coders Installer v1.15.1
+# Agentic Coders Installer v1.15.2
 # Interactive installer for AI coding CLI tools
 #
 # Version history: v1.7.6 added security improvements, v1.7.12 fixed oh-my-opencode version detection
@@ -53,6 +53,18 @@ set -euo pipefail
 #         `conda install` into the active env (gh / jq) are skipped there. Leftover copies of
 #         an npm tool inside conda envs are reported and removable on consent [y/N].
 #         Windows .bat unchanged (still conda-scoped).
+# v1.15.2 bug-fix release. (1) Antigravity "upgrade" changed nothing: the official
+#         install.sh never overwrites an existing ~/.local/bin/agy (it prints a
+#         notice and exits 0), so the installer reported success on a no-op. An
+#         existing agy is now updated with its own `agy update`, the version is
+#         re-read, and a failed update is reported as one.
+#         (2) After an npm tool is installed or updated its command is run with
+#         --version (npm_tool_runs); a command that fails turns the install into
+#         a failure instead of SUCCESS. The oh-my-opencode addon is refused when
+#         `opencode --version` fails, not only when opencode is missing.
+#         The Windows .bat repairs five PowerShell calls whose argument never
+#         bound (`-Command "param($p)..." -p "x"`), which had left the Claude
+#         Code Authenticode check and the oh-my-opencode lookups inert.
 # v1.15.1 bug-fix release. (1) npm >= 11.17 skips a package's own install/postinstall
 #         script in a global install unless the package is allow-listed, yet still exits
 #         0, so the installer printed SUCCESS on a broken tool (opencode-ai kept a
@@ -719,6 +731,52 @@ npm_global_install() {
         name="${BASH_REMATCH[1]}"
     fi
     "$npm_bin" install -g --allow-scripts="$name" "$spec"
+}
+
+# True (exit 0) when the command of an installed npm package actually runs.
+# A global install exits 0 even when the package's own install script was
+# skipped (see npm_global_install), so "npm lists the package" does not mean
+# the tool works. Runs the package's first bin with --version under the nvm
+# node prefix, so `#!/usr/bin/env node` resolves to that same node. A package
+# without a bin, or one whose bin cannot be named, cannot be checked and
+# passes. The bound keeps a hanging first run finite. On failure the tool's
+# own last output lines are printed before returning 1.
+# Usage: npm_tool_runs <pkg>
+npm_tool_runs() {
+    local pkg=$1
+    local node_bin=""
+    node_bin=$(get_npm_node_bin 2>/dev/null) || return 1
+    [[ -n "$node_bin" ]] || return 1
+    local prefix
+    prefix=$(dirname "$(dirname "$node_bin")")
+    local pkg_json="$prefix/lib/node_modules/$pkg/package.json"
+    [[ -f "$pkg_json" ]] || return 1
+    local bin_name=""
+    if [[ -n "${_CACHED_NODE_BIN:-}" && -x "${_CACHED_NODE_BIN}" ]]; then
+        bin_name=$("$_CACHED_NODE_BIN" -e '
+try {
+  const b = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).bin;
+  if (typeof b === "string") console.log(process.argv[2]);
+  else if (b && typeof b === "object") console.log(Object.keys(b)[0] || "");
+} catch (e) {}' "$pkg_json" "${pkg##*/}" 2>/dev/null | head -n1 || true)
+    else
+        # No node to parse with: take the first quoted key inside "bin": { ... }.
+        bin_name=$(awk '
+            /"bin"[[:space:]]*:[[:space:]]*\{/ { inbin = 1; sub(/.*"bin"[[:space:]]*:[[:space:]]*\{/, "") }
+            inbin && match($0, /"[^"]*"/) { print substr($0, RSTART + 1, RLENGTH - 2); exit }
+            inbin && /\}/ { exit }
+        ' "$pkg_json" 2>/dev/null || true)
+    fi
+    [[ -n "$bin_name" ]] || return 0
+    [[ -x "$prefix/bin/$bin_name" ]] || return 1
+    local bound=()
+    command -v timeout >/dev/null 2>&1 && bound=(timeout 20)
+    local out=""
+    if out=$(PATH="$prefix/bin:$PATH" ${bound[@]+"${bound[@]}"} "$prefix/bin/$bin_name" --version 2>&1); then
+        return 0
+    fi
+    printf '%s\n' "$out" | tail -n 3 | sed 's/^/    /'
+    return 1
 }
 
 # After an npm tool is installed/updated through the nvm npm, report leftover
@@ -2525,7 +2583,7 @@ render_menu() {
     clear_screen
 
     print_box_header \
-        "Agentic Coders CLI Installer v1.15.1" \
+        "Agentic Coders CLI Installer v1.15.2" \
         "Toggle: skip->install/upgrade->remove | Input: 1,3,5 | Enter/P=proceed | Q=quit"
 
     print_section "MENU"
@@ -3032,9 +3090,13 @@ install_tool() {
             if [[ "$installed_version" == "Not Installed" ]]; then
                 printf "Installing via nvm npm (~/.local/bin/npm)...\n"
                 if npm_global_install "$npm_bin" "$pkg"; then
-                    log_success "Installed ${name}"
-                    scan_conda_npm_shadows "$pkg"
-                    return 0
+                    if npm_tool_runs "$pkg"; then
+                        log_success "Installed ${name}"
+                        scan_conda_npm_shadows "$pkg"
+                        return 0
+                    fi
+                    log_error "${name} was installed, but its command does not run. npm exits 0 even when a package's install script is skipped. To retry with that script allowed: ~/.local/bin/npm install -g --allow-scripts=${pkg} ${pkg}@latest"
+                    return 1
                 else
                     log_error "Failed to install ${name}"
                     return 1
@@ -3042,9 +3104,13 @@ install_tool() {
             else
                 printf "Updating via nvm npm (~/.local/bin/npm)...\n"
                 if npm_global_install "$npm_bin" "$pkg@latest"; then
-                    log_success "Updated ${name}"
-                    scan_conda_npm_shadows "$pkg"
-                    return 0
+                    if npm_tool_runs "$pkg"; then
+                        log_success "Updated ${name}"
+                        scan_conda_npm_shadows "$pkg"
+                        return 0
+                    fi
+                    log_error "${name} was updated, but its command does not run. npm exits 0 even when a package's install script is skipped. To retry with that script allowed: ~/.local/bin/npm install -g --allow-scripts=${pkg} ${pkg}@latest"
+                    return 1
                 else
                     log_error "Failed to update ${name}"
                     return 1
@@ -3061,11 +3127,15 @@ install_tool() {
                 base_check_cmd="opencode --version"
             fi
 
-            # Check if base package is installed
+            # Check that the base package is installed AND runs. Being on PATH is
+            # not enough: an npm install can leave a binary that only prints an
+            # error (opencode-ai without its postinstall). The command is expanded
+            # unquoted on purpose: it is "opencode --version", a command and an
+            # argument, and quoting it would look for a command of that whole name.
             if [[ -n "$base_check_cmd" ]]; then
-                if ! command -v "${base_check_cmd%% *}" >/dev/null 2>&1 && ! "${base_check_cmd}" >/dev/null 2>&1; then
-                    log_error "Cannot install ${name}: ${base_package} must be installed first."
-                    log_info "Please select ${base_package} for installation first."
+                if ! command -v "${base_check_cmd%% *}" >/dev/null 2>&1 || ! ${base_check_cmd} >/dev/null 2>&1; then
+                    log_error "Cannot install ${name}: ${base_package} must be installed and working (${base_check_cmd} must succeed)."
+                    log_info "Select ${base_package} for install or update first."
                     return 1
                 fi
             fi
@@ -3203,12 +3273,31 @@ install_tool() {
                     return 1
                 fi
             elif [[ "$pkg" == "antigravity" ]]; then
-                # Antigravity CLI: native installer -> ~/.local/bin/agy (self-updates in background)
-                if [[ "$installed_version" == "Not Installed" ]]; then
-                    printf "Installing via native installer...\n"
-                else
-                    printf "Updating via native installer...\n"
+                # Antigravity CLI: native installer -> ~/.local/bin/agy.
+                # The official install.sh never overwrites an existing binary
+                # (it prints "already installed" and exits 0), so an existing
+                # agy is updated through its own `update` subcommand instead.
+                if command -v agy >/dev/null 2>&1; then
+                    printf "Updating via agy update...\n"
+                    local agy_out=""
+                    if agy_out=$(agy update 2>&1); then
+                        local agy_version
+                        agy_version=$(get_installed_native_version "$pkg")
+                        if [[ -n "$agy_version" ]]; then
+                            if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+                                printf "  ${YELLOW}Note: $HOME/.local/bin should be in your PATH${NC}\n"
+                            fi
+                            log_success "Updated ${name} (${agy_version})"
+                            return 0
+                        fi
+                    fi
+                    # Show the tool's own last words: they say whether the update
+                    # failed or agy simply could not be read afterwards.
+                    printf '%s\n' "$agy_out" | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^[[:space:]]*$' | tail -n 4 | sed 's/^/  /' || true
+                    log_error "agy update did not leave a working agy (version before the attempt: ${installed_version})."
+                    return 1
                 fi
+                printf "Installing via native installer...\n"
                 if run_antigravity_installer; then
                     local agy_version
                     agy_version=$(get_installed_native_version "$pkg")
@@ -3219,10 +3308,10 @@ install_tool() {
                     if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
                         printf "  ${YELLOW}Note: $HOME/.local/bin should be in your PATH${NC}\n"
                     fi
-                    log_success "Installed/updated ${name} (${agy_version})"
+                    log_success "Installed ${name} (${agy_version})"
                     return 0
                 else
-                    log_error "Failed to install/update ${name}"
+                    log_error "Failed to install ${name}"
                     return 1
                 fi
             fi
