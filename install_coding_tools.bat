@@ -3,11 +3,11 @@ setlocal EnableDelayedExpansion
 set "SCRIPT_DIR=%~dp0"
 
 REM ###############################################
-REM Agentic Coders Installer v1.15.0
+REM Agentic Coders Installer v1.15.1
 REM Interactive installer for AI coding CLI tools
 REM Windows version (run in Anaconda Prompt or CMD)
 REM
-REM Recent improvements (v1.7.13-v1.15.0):
+REM Recent improvements (v1.7.13-v1.15.1):
 REM - v1.12.0: Replace retired Gemini CLI with Antigravity CLI (native agy installer);
 REM            purge Gemini CLI entry + oh-my-opencode --gemini auto-detect + static --gemini=no
 REM            (--gemini=no is the documented default; omitting it is safe and Gemini CLI is retired.
@@ -58,6 +58,12 @@ REM   moai install, report the newest resolvable moai version and, if the PATH w
 REM   older shadowing copy, offer to remove it (consent [y/N], default No, never in --yes mode).
 REM - v1.15.0: Version sync only. Windows npm stays conda-scoped (unchanged); the Linux/WSL
 REM   install_coding_tools.sh moved its npm tools to the nvm npm at ~/.local/bin/npm.
+REM - v1.15.1: npm 11.17+ skips a package's own install/postinstall script in a global install
+REM   unless the package is allow-listed, yet exits 0, so the installer printed SUCCESS on a
+REM   broken tool. Every global npm install now passes --allow-scripts=<package name>, only
+REM   when the conda npm is 11.17 or newer. oh-my-opencode detection now also accepts the
+REM   "oh-my-openagent" plugin name it registers in opencode.json, which read as Not Installed.
+REM   The addon's install command requires --gemini, so the flag builder passes --gemini=no again.
 
 REM Runtime flags (also configurable via env vars):
 REM   --yes, -y       Non-interactive mode (auto-proceed with defaults)
@@ -156,6 +162,8 @@ set "NPM_LIST_JSON_READY=0"
 set "NPM_LIST_JSON_CACHE="
 set "NPM_ROOT_READY=0"
 set "NPM_ROOT_CACHE="
+set "NPM_ALLOW_SCRIPTS_READY=0"
+set "NPM_ALLOW_SCRIPTS=0"
 set "LATEST_CACHE_DIR="
 set "INPUT_FAIL_COUNT=0"
 set "STDIN_REDIRECTED=0"
@@ -1110,13 +1118,13 @@ call :find_opencode_config
 if not defined OPENCODE_CONFIG exit /b 0
 
 REM Try PowerShell first for proper JSON parsing
-for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($p); try { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; $arr = $j.plugin; if ($arr) { foreach($x in $arr) { if ($x -like 'oh-my-opencode*') { Write-Output $x; break } } } } catch { }" -p "%OPENCODE_CONFIG%" 2^>nul') do (
+for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($p); try { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; $arr = $j.plugin; if ($arr) { foreach($x in $arr) { if ($x -like 'oh-my-opencode*' -or $x -like 'oh-my-openagent*') { Write-Output $x; break } } } } catch { }" -p "%OPENCODE_CONFIG%" 2^>nul') do (
     if not "%%v"=="" if not defined %outvar% set "%outvar%=%%v"
 )
 
 REM Fallback: Use findstr for simple text search if PowerShell failed
 if not defined %outvar% (
-    findstr /C:"oh-my-opencode" "%OPENCODE_CONFIG%" >nul 2>nul
+    findstr /C:"oh-my-opencode" /C:"oh-my-openagent" "%OPENCODE_CONFIG%" >nul 2>nul
     if not errorlevel 1 set "%outvar%=oh-my-opencode@latest"
 )
 exit /b 0
@@ -1135,7 +1143,7 @@ if not defined PLUGIN_SPEC exit /b 0
 
 REM If the plugin spec includes an explicit version (oh-my-opencode@x.y.z), prefer that.
 set "PLUGIN_VER="
-for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($s); if ($s -match '^oh-my-opencode@(.+)$') { $Matches[1] }" -s "%PLUGIN_SPEC%" 2^>nul') do (
+for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($s); if ($s -match '^(?:oh-my-opencode|oh-my-openagent)@(.+)$') { $Matches[1] }" -s "%PLUGIN_SPEC%" 2^>nul') do (
     if not "%%v"=="" if not defined PLUGIN_VER set "PLUGIN_VER=%%v"
 )
 if defined PLUGIN_VER (
@@ -1316,6 +1324,53 @@ if errorlevel 1 set "npmtgt_val="
 :npm_install_target_done
 if not defined npmtgt_val set "npmtgt_val=latest"
 set "%npmtgt_out%=%npmtgt_val%"
+exit /b 0
+
+REM ###############################################
+REM npm install -g flag helper
+REM ###############################################
+REM npm 11.17 and newer do not run a package's own install/postinstall script
+REM during a global npm install unless the package is allow-listed, and the
+REM install still exits 0 -- so the installer printed SUCCESS on a broken tool:
+REM opencode-ai kept a placeholder opencode binary. --allow-scripts=<name>
+REM restores the script. npm older than 11.17 does not know the flag, so it is
+REM passed only when the conda npm in use is 11.17 or newer; an unknown or
+REM unparseable npm version passes no flag.
+REM   arg 1 = package spec, e.g. opencode-ai, opencode-ai@latest, @ast-grep/cli
+REM   arg 2 = name of the variable that receives "--allow-scripts=<name>", or empty
+REM The flag takes the bare package NAME: a trailing "@<tag>" is stripped and a
+REM leading scope such as "@scope/pkg" is kept. The npm version is read once
+REM per run and cached in NPM_ALLOW_SCRIPTS.
+:npm_allow_scripts_flag
+set "npmas_spec=%~1"
+set "npmas_out=%~2"
+set "%npmas_out%="
+if not defined npmas_spec exit /b 0
+if "!NPM_ALLOW_SCRIPTS_READY!"=="1" goto npm_allow_scripts_name
+set "NPM_ALLOW_SCRIPTS_READY=1"
+set "NPM_ALLOW_SCRIPTS=0"
+call :resolve_conda_npm
+if errorlevel 1 goto npm_allow_scripts_name
+set "npmas_ver="
+for /f "delims=" %%v in ('"!CONDA_NPM!" --version 2^>nul') do if not "%%v"=="" set "npmas_ver=%%v"
+if not defined npmas_ver goto npm_allow_scripts_name
+REM Same [version] comparison the MIN_NPM_VERSION checks use: -ge lets exactly
+REM 11.17.0 through, and the catch branch turns an unparsable version into no flag.
+set "AGENTIC_NPMAS_VER=!npmas_ver!"
+powershell -NoProfile -Command "try { if ([version]$env:AGENTIC_NPMAS_VER -ge [version]'11.17.0') { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
+set "npmas_ge=%errorlevel%"
+set "AGENTIC_NPMAS_VER="
+if not "%npmas_ge%"=="0" goto npm_allow_scripts_name
+set "NPM_ALLOW_SCRIPTS=1"
+:npm_allow_scripts_name
+if not "!NPM_ALLOW_SCRIPTS!"=="1" exit /b 0
+set "npmas_scoped=0"
+if "!npmas_spec:~0,1!"=="@" set "npmas_scoped=1"
+set "npmas_name="
+for /f "tokens=1 delims=@" %%a in ("!npmas_spec!") do set "npmas_name=%%a"
+if not defined npmas_name exit /b 0
+if "!npmas_scoped!"=="1" set "npmas_name=@!npmas_name!"
+set "%npmas_out%=--allow-scripts=!npmas_name!"
 exit /b 0
 
 REM Get latest version for native tools (e.g., Claude Code, MoAI-ADK)
@@ -1706,7 +1761,7 @@ if "%DEBUG%"=="1" (
     cls
 )
 call :print_banner_sep
-echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.15.0%NC%
+echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.15.1%NC%
 echo Toggle: %CYAN%skip%NC% -^> %GREEN%install%NC%/%CYAN%upgrade%NC% -^> %RED%remove%NC%  Input: 1,3,5  Enter/P=proceed  Q=quit
 call :print_banner_sep
 echo.
@@ -2482,7 +2537,8 @@ REM ast-grep provides AST-based code analysis for security and quality scans
 	REM Install ast-grep via npm
 	echo   %BLUE%[INFO]%NC% Installing ast-grep via npm...
 	echo   %BLUE%[INFO]%NC% ^(ast-grep is required for MoAI-ADK security scanning^)
-	call "!CONDA_NPM!" install -g @ast-grep/cli >nul 2>nul
+	call :npm_allow_scripts_flag "@ast-grep/cli" NPM_SCRIPTS_FLAG
+	call "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! @ast-grep/cli >nul 2>nul
 	if errorlevel 1 (
 		echo   %YELLOW%[WARNING]%NC% Failed to install ast-grep via npm
 		echo   %YELLOW%[WARNING]%NC% Without ast-grep, MoAI-ADK security scanning will be disabled
@@ -2760,8 +2816,9 @@ exit /b 0
 		echo   Installing via npm...
 		call :resolve_conda_npm
 		if errorlevel 1 exit /b 1
-		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" install -g "!pkg!"
-		call "!CONDA_NPM!" install -g "!pkg!"
+		call :npm_allow_scripts_flag "!pkg!" NPM_SCRIPTS_FLAG
+		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!"
+		call "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!"
 		set "RC=%errorlevel%"
 		if not "%RC%"=="0" exit /b %RC%
 		exit /b 0
@@ -2770,8 +2827,9 @@ exit /b 0
 		echo   Updating via npm...
 		call :resolve_conda_npm
 		if errorlevel 1 exit /b 1
-		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" install -g "!pkg!@latest"
-		call "!CONDA_NPM!" install -g "!pkg!@latest"
+		call :npm_allow_scripts_flag "!pkg!@latest" NPM_SCRIPTS_FLAG
+		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!@latest"
+		call "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!@latest"
 		set "RC=%errorlevel%"
 		if not "%RC%"=="0" exit /b %RC%
 		exit /b 0
@@ -2847,6 +2905,9 @@ exit /b 0
 
 		REM GitHub Copilot - default to no
 		set "OHMY_FLAGS=!OHMY_FLAGS! --copilot=no"
+
+		REM Gemini CLI is retired as an installer tool, but the install command rejects a run without --gemini
+		set "OHMY_FLAGS=!OHMY_FLAGS! --gemini=no"
 
 		REM OpenCode Zen - default to no
 		set "OHMY_FLAGS=!OHMY_FLAGS! --opencode-zen=no"

@@ -1,6 +1,6 @@
-# Agentic CLI Installer v1.15.0
+# Agentic CLI Installer v1.15.1
 
-**Last Modified:** November 5, 2026
+**Last Modified:** December 5, 2026
 
 An interactive installer that manages multiple AI coding CLI tools from one place. It detects installed versions, fetches latest versions, and lets you install, update, or remove tools in a single run.
 
@@ -224,6 +224,12 @@ Backup location: ~/.local/bin.backup
 ```
 
 ## Change Log
+
+### v1.15.1 - December 5, 2026
+
+- **npm installs run the package's install script again (npm 11.17+)**: npm 11.17 and newer skip a package's own install script during a global install unless the package is allow-listed, and still exit 0. The installer could therefore print `SUCCESS` while `opencode` was unusable — a 479-byte placeholder binary, `opencode --version` failing with "opencode-ai's postinstall script was not run". Every npm install and update now passes `--allow-scripts=<package name>` in `install_coding_tools.sh` and `migrate_npm_to_nvm.sh`; `install_coding_tools.bat` passes it when the conda environment's npm is 11.17 or newer.
+- **oh-my-opencode shows as installed**: the plugin registers itself under the name `oh-my-openagent`, which the installer did not recognize, so the addon always showed "Not Installed". Both names are now accepted, on Linux/WSL and on Windows.
+- **oh-my-opencode installs again**: the addon's install command requires a `--gemini` value, which the installer had stopped passing in v1.12.0. A fresh install failed validation, and so did the reinstall step of an upgrade. The installer passes `--gemini=no` again.
 
 ### v1.15.0 - November 5, 2026
 

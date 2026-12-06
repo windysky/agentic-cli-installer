@@ -209,20 +209,22 @@ for p in "${MANAGED[@]}"; do
         continue   # not installed anywhere: nothing to do
     fi
     if (( ! HAVE_NEW )); then
-        [[ -d "$NEWPREFIX/lib/node_modules/$p" ]] || info "[dry-run] would run: $NPM install -g $p"
+        [[ -d "$NEWPREFIX/lib/node_modules/$p" ]] || info "[dry-run] would run: $NPM install -g --allow-scripts=$p $p"
         info "[dry-run] $p: nvm copy would be checked before any removal is offered"
         for pre in "${copies[@]}"; do RM_PKG+=("$p"); RM_PRE+=("$pre"); done
         continue
     fi
     if ! nvm_pkg_ok "$p"; then
-        run npmx install -g "$p" || warn "Could not install $p into nvm."
+        # npm >= 11.17 skips a package's own install script in a global install
+        # unless it is allow-listed, so name the package being installed.
+        run npmx install -g --allow-scripts="$p" "$p" || warn "Could not install $p into nvm."
     fi
     # --reinstall-packages-from carries the OLD version over; bring it to latest.
     if [[ -d "$NEWPREFIX/lib/node_modules/$p" ]]; then
         lat=$(npmx view "$p" version 2>/dev/null | tail -n1)
         cur=$(pkg_version "$NEWPREFIX/lib/node_modules/$p")
         if [[ -n "$lat" && "$cur" != "$lat" ]]; then
-            run npmx install -g "$p@latest" || warn "Could not update $p $cur -> $lat."
+            run npmx install -g --allow-scripts="$p" "$p@latest" || warn "Could not update $p $cur -> $lat."
         fi
     fi
     if nvm_pkg_ok "$p"; then

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #############################################
-# Agentic Coders Installer v1.15.0
+# Agentic Coders Installer v1.15.1
 # Interactive installer for AI coding CLI tools
 #
 # Version history: v1.7.6 added security improvements, v1.7.12 fixed oh-my-opencode version detection
@@ -53,6 +53,21 @@ set -euo pipefail
 #         `conda install` into the active env (gh / jq) are skipped there. Leftover copies of
 #         an npm tool inside conda envs are reported and removable on consent [y/N].
 #         Windows .bat unchanged (still conda-scoped).
+# v1.15.1 bug-fix release. (1) npm >= 11.17 skips a package's own install/postinstall
+#         script in a global install unless the package is allow-listed, yet still exits
+#         0, so the installer printed SUCCESS on a broken tool (opencode-ai kept a
+#         479-byte placeholder opencode binary). Every global npm install/update of a
+#         selected package now passes --allow-scripts=<package name> (npm_global_install);
+#         the sites that install npm itself and every uninstall are unchanged.
+#         (2) oh-my-opencode registers itself in opencode.json as "oh-my-openagent@latest",
+#         which the installer's oh-my-opencode prefix check never matched, so the addon
+#         always showed "Not Installed"; both plugin names are now accepted.
+#         (3) The addon's install command rejects a run without --gemini (v5.x:
+#         "Validation failed: --gemini is required"), so the flag builder passes
+#         --gemini=no again; without it a fresh install, and the reinstall step
+#         of an upgrade, failed.
+#         The Windows .bat applies all three fixes and passes --allow-scripts only
+#         when the conda npm is 11.17 or newer.
 # - Secure temporary file creation with restrictive permissions
 # - TLS-pinned downloads via curl --proto '=https' --tlsv1.2
 #############################################
@@ -682,6 +697,30 @@ try {
         | sed 's/.*"\([^"]*\)"$/\1/' || true
 }
 
+# Global `npm install -g <spec>`, with <spec>'s own package allow-listed so its
+# install/postinstall script still runs. npm >= 11.17 skips a package's own
+# scripts in a global install unless it is named in --allow-scripts, and still
+# exits 0, so the install prints SUCCESS on a broken tool (opencode-ai keeps a
+# placeholder opencode binary). The flag takes the bare package NAME -- a
+# version, tag or range would not match -- so a trailing "@<version>" is
+# stripped while a leading scope is kept: opencode-ai@latest -> opencode-ai,
+# @openai/codex@latest -> @openai/codex, @ast-grep/cli -> @ast-grep/cli.
+# (A plain ${spec%@*} strips the scope of "@ast-grep/cli" to "".) Exits with
+# npm's status, so callers keep their own success/failure handling.
+# Usage: npm_global_install <npm-bin> <spec>
+npm_global_install() {
+    local npm_bin="$1"
+    local spec="$2"
+    local name="$spec"
+    # $1 of the regex is the name -- "@scope/pkg" or an unscoped name, neither
+    # with an "@" inside -- and only then comes the "@<version>" that is dropped.
+    local re='^(@[^/]+/[^@]+|[^@]+)@[^@]+$'
+    if [[ "$spec" =~ $re ]]; then
+        name="${BASH_REMATCH[1]}"
+    fi
+    "$npm_bin" install -g --allow-scripts="$name" "$spec"
+}
+
 # After an npm tool is installed/updated through the nvm npm, report leftover
 # copies of the SAME package inside conda envs (put there by pre-v1.15.0 runs,
 # which installed npm tools into the active conda env):
@@ -829,7 +868,7 @@ install_seccomp_filter() {
             latest_version=$(curl -s "https://registry.npmjs.org/$package" | grep -o '"latest":"[^"]*"' | cut -d'"' -f4 2>/dev/null || echo "")
             if [[ -n "$latest_version" && "$current_version" != "$latest_version" ]]; then
                 printf "  ${BLUE}[INFO]${NC} Updating seccomp filter (${current_version} -> ${latest_version})...\n"
-                if "$npm_bin" install -g "$package@latest" >/dev/null 2>&1; then
+                if npm_global_install "$npm_bin" "$package@latest" >/dev/null 2>&1; then
                     log_success "seccomp filter updated to ${latest_version}"
                 else
                     log_warning "Failed to update seccomp filter (continuing anyway)"
@@ -841,7 +880,7 @@ install_seccomp_filter() {
 
     # Not installed - install it
     printf "  ${BLUE}[INFO]${NC} Installing seccomp filter for Claude Code sandbox...\n"
-    if "$npm_bin" install -g "$package" >/dev/null 2>&1; then
+    if npm_global_install "$npm_bin" "$package" >/dev/null 2>&1; then
         log_success "seccomp filter installed"
     else
         log_warning "Failed to install seccomp filter (continuing anyway)"
@@ -1007,7 +1046,7 @@ install_ast_grep() {
     # Install ast-grep via npm
     printf "  ${BLUE}[INFO]${NC} Installing ast-grep via npm...\n"
     printf "  ${BLUE}[INFO]${NC} (ast-grep is required for MoAI-ADK security scanning)${NC}\n"
-    if "$npm_bin" install -g @ast-grep/cli 2>/dev/null; then
+    if npm_global_install "$npm_bin" @ast-grep/cli 2>/dev/null; then
         if command -v ast-grep >/dev/null 2>&1; then
             local new_version
             new_version=$(ast-grep --version 2>/dev/null | head -n1 || echo "installed")
@@ -1048,7 +1087,7 @@ install_playwright_cli() {
             latest_version=$(curl -s "https://registry.npmjs.org/$package" | grep -o '"latest":"[^"]*"' | cut -d'"' -f4 2>/dev/null || echo "")
             if [[ -n "$latest_version" && "$current_version" != "$latest_version" ]]; then
                 printf "  ${BLUE}[INFO]${NC} Updating Playwright CLI (${current_version} -> ${latest_version})...\n"
-                if "$npm_bin" install -g "$package@latest" >/dev/null 2>&1; then
+                if npm_global_install "$npm_bin" "$package@latest" >/dev/null 2>&1; then
                     log_success "Playwright CLI updated to ${latest_version}"
                 else
                     log_warning "Failed to update Playwright CLI (continuing anyway)"
@@ -1060,7 +1099,7 @@ install_playwright_cli() {
 
     # Not installed - install it
     printf "  ${BLUE}[INFO]${NC} Installing Playwright CLI for Claude Code browser automation...\n"
-    if "$npm_bin" install -g "$package" >/dev/null 2>&1; then
+    if npm_global_install "$npm_bin" "$package" >/dev/null 2>&1; then
         log_success "Playwright CLI installed"
     else
         log_warning "Failed to install Playwright CLI (continuing anyway)"
@@ -1781,12 +1820,14 @@ get_installed_addon_version() {
         fi
 
         local plugin_spec=""
+        # The plugin registers itself under either name: "oh-my-opencode@..." or
+        # "oh-my-openagent@...". The npm package stays "oh-my-opencode".
         if command -v python3 >/dev/null 2>&1; then
-            plugin_spec=$(python3 -c 'import json,sys; p=sys.argv[1]; pkg=sys.argv[2]; obj=json.load(open(p,"r",encoding="utf-8")); arr=obj.get("plugin") or []; print(next((s for s in arr if isinstance(s,str) and s.startswith(pkg)), ""), end="")' "$opencode_config" "$pkg" 2>/dev/null || true)
+            plugin_spec=$(python3 -c 'import json,sys; p=sys.argv[1]; pkg=sys.argv[2]; names=(pkg,"oh-my-openagent"); obj=json.load(open(p,"r",encoding="utf-8")); arr=obj.get("plugin") or []; print(next((s for s in arr if isinstance(s,str) and s.startswith(names)), ""), end="")' "$opencode_config" "$pkg" 2>/dev/null || true)
         elif command -v jq >/dev/null 2>&1; then
-            plugin_spec=$(jq -r --arg pkg "$pkg" '.plugin // [] | map(select(startswith($pkg))) | .[0] // empty' "$opencode_config" 2>/dev/null || true)
+            plugin_spec=$(jq -r --arg pkg "$pkg" '.plugin // [] | map(select(startswith($pkg) or startswith("oh-my-openagent"))) | .[0] // empty' "$opencode_config" 2>/dev/null || true)
         else
-            if grep -q '"oh-my-opencode' "$opencode_config" 2>/dev/null; then
+            if grep -qE '"(oh-my-opencode|oh-my-openagent)' "$opencode_config" 2>/dev/null; then
                 plugin_spec="${pkg}"
             fi
         fi
@@ -1820,8 +1861,8 @@ get_installed_addon_version() {
         fi
 
         local pinned=""
-        if [[ "$plugin_spec" == "${pkg}@"* ]]; then
-            pinned="${plugin_spec#${pkg}@}"
+        if [[ "$plugin_spec" == "${pkg}@"* || "$plugin_spec" == "oh-my-openagent@"* ]]; then
+            pinned="${plugin_spec#*@}"
             if [[ -n "$pinned" && "$pinned" != "latest" ]]; then
                 echo "$pinned"
                 return 0
@@ -2484,7 +2525,7 @@ render_menu() {
     clear_screen
 
     print_box_header \
-        "Agentic Coders CLI Installer v1.15.0" \
+        "Agentic Coders CLI Installer v1.15.1" \
         "Toggle: skip->install/upgrade->remove | Input: 1,3,5 | Enter/P=proceed | Q=quit"
 
     print_section "MENU"
@@ -2849,6 +2890,11 @@ build_ohmy_flags_from_installed_tools() {
     # GitHub Copilot - default to no (requires special setup)
     flags="$flags --copilot=no"
 
+    # Gemini CLI is retired as an installer tool, but oh-my-openagent's install
+    # command rejects a run without --gemini (v5.x: "Validation failed:
+    # --gemini is required (values: no, yes)"), so pass the documented default.
+    flags="$flags --gemini=no"
+
     # OpenCode Zen - default to no
     flags="$flags --opencode-zen=no"
 
@@ -2870,9 +2916,9 @@ install_oh_my_opencode() {
     if [[ -f "$opencode_config" ]]; then
         local has_plugin="false"
         if command -v jq >/dev/null 2>&1; then
-            has_plugin=$(jq -r '.plugin // [] | any(startswith("oh-my-opencode"))' "$opencode_config" 2>/dev/null || echo "false")
+            has_plugin=$(jq -r '.plugin // [] | any(startswith("oh-my-opencode") or startswith("oh-my-openagent"))' "$opencode_config" 2>/dev/null || echo "false")
         else
-            if grep -q '"oh-my-opencode' "$opencode_config" 2>/dev/null; then
+            if grep -qE '"(oh-my-opencode|oh-my-openagent)' "$opencode_config" 2>/dev/null; then
                 has_plugin="true"
             fi
         fi
@@ -2985,7 +3031,7 @@ install_tool() {
             fi
             if [[ "$installed_version" == "Not Installed" ]]; then
                 printf "Installing via nvm npm (~/.local/bin/npm)...\n"
-                if "$npm_bin" install -g "$pkg"; then
+                if npm_global_install "$npm_bin" "$pkg"; then
                     log_success "Installed ${name}"
                     scan_conda_npm_shadows "$pkg"
                     return 0
@@ -2995,7 +3041,7 @@ install_tool() {
                 fi
             else
                 printf "Updating via nvm npm (~/.local/bin/npm)...\n"
-                if "$npm_bin" install -g "$pkg@latest"; then
+                if npm_global_install "$npm_bin" "$pkg@latest"; then
                     log_success "Updated ${name}"
                     scan_conda_npm_shadows "$pkg"
                     return 0
@@ -3040,7 +3086,7 @@ install_tool() {
                     npm_bin=$(get_npm_bin || true)
                     if [[ -n "$npm_bin" ]]; then
                         printf "  Updating oh-my-opencode npm package...\n"
-                        if "$npm_bin" install -g oh-my-opencode@latest 2>/dev/null; then
+                        if npm_global_install "$npm_bin" oh-my-opencode@latest 2>/dev/null; then
                             log_success "Updated oh-my-opencode npm package"
                         else
                             log_warning "Failed to update npm package"

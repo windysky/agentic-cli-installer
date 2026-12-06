@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.1] - 2026-12-05
+
+### Fixed
+
+- **A global npm install no longer reports success on a broken tool** (`install_coding_tools.sh`, `migrate_npm_to_nvm.sh`, `install_coding_tools.bat`): npm 11.17 and newer skip a package's own install/postinstall script during `npm install -g` unless the package is allow-listed, and the install still exits 0. The installer therefore printed `SUCCESS` while the tool was unusable — `opencode-ai@1.19.6` kept a 479-byte placeholder at `bin/opencode.exe` and `opencode --version` failed with "opencode-ai's postinstall script was not run"; `@ast-grep/cli` lost its postinstall the same way and warned on every run. Every global npm install/update of a selected package now passes `--allow-scripts=<package name>` — the bare name only, never a version, tag or range. The eight install sites in `install_coding_tools.sh` (seccomp filter, Playwright CLI, ast-grep, the `npm` tool installs and updates, and the oh-my-opencode package upgrade) go through a new `npm_global_install` helper, and `migrate_npm_to_nvm.sh` passes the flag on both of its installs and in its `--dry-run` message. The sites that install npm itself and every `uninstall -g` are unchanged. On Windows the flag is passed only when the active conda environment's npm is 11.17 or newer; when the npm version is unknown or cannot be parsed, no flag is passed.
+  - Known limitation: an install that is already broken (the placeholder binary is already on disk) is not detected or repaired by this release.
+- **oh-my-opencode no longer always shows "Not Installed"** (`install_coding_tools.sh`, `install_coding_tools.bat`): the plugin registers itself in `~/.config/opencode/opencode.json` as `"plugin": ["oh-my-openagent@latest"]`, but the installer only accepted entries starting with `oh-my-opencode`. Both names are now accepted everywhere the plugin entry is looked up: the python3, jq and grep lookups and the pinned-version fallback in `get_installed_addon_version`, the already-registered check in `install_oh_my_opencode`, and the Windows `:get_oh_my_opencode_plugin_spec` / `:get_installed_addon_version` equivalents. The npm package name stays `oh-my-opencode`, and existing `oh-my-opencode` entries keep working.
+- **The oh-my-opencode install no longer fails validation** (`install_coding_tools.sh`, `install_coding_tools.bat`): the addon's install command rejects a non-interactive run that omits `--gemini` (`Validation failed: --gemini is required (values: no, yes)`), a flag the installer stopped passing in v1.12.0. A fresh install therefore failed after printing a warning, and the reinstall step of an upgrade failed the same way. The flag builder passes `--gemini=no` again; Gemini CLI itself stays retired.
+
 ## [1.15.0] - 2026-11-05
 
 ### Changed
