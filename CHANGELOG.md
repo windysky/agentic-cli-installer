@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.0] - 2026-12-06
+
+### Added
+
+- **OmO is a new npm-managed tool row** (`install_coding_tools.sh`, `install_coding_tools.bat`): the menu installs and updates the npm package `omo-ai`, which provides the `omo` command. OmO is a standalone coding agent, not an OpenCode plugin. It declares Node >= 24. The installer neither runs `omo setup` nor changes telemetry settings (OmO reports that it sends usage telemetry by default and can be turned off with `DO_NOT_TRACK=1` or `OMO_DISABLE_TELEMETRY=1`).
+
+### Removed
+
+- **The `OpenCode - oh-my-opencode` addon row** (`install_coding_tools.sh`, `install_coding_tools.bat`): under OpenCode 2.x the plugin registers but adds nothing, and its own `uninstall` command cleans Codex state only (it answers `error: unknown option '--no-tui'` to the command the installer ran), so the menu's remove action always failed. An existing install is removed by hand: drop its entry from the `plugin` array of `~/.config/opencode/opencode.json`, then run `~/.local/bin/npm uninstall -g oh-my-opencode`. The addon code stays in both files, unreferenced, for a later cleanup.
+
 ## [1.16.0] - 2026-12-06
 
 ### Changed

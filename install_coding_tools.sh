@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #############################################
-# Agentic Coders Installer v1.16.0
+# Agentic Coders Installer v1.17.0
 # Interactive installer for AI coding CLI tools
 #
 # Version history: v1.7.6 added security improvements, v1.7.12 fixed oh-my-opencode version detection
@@ -53,6 +53,20 @@ set -euo pipefail
 #         `conda install` into the active env (gh / jq) are skipped there. Leftover copies of
 #         an npm tool inside conda envs are reported and removable on consent [y/N].
 #         Windows .bat unchanged (still conda-scoped).
+# v1.17.0 (1) New npm row for OmO (`omo-ai`, command `omo`): a standalone coding
+#         agent from the author of oh-my-opencode, not an OpenCode plugin. It
+#         installs through the same npm path as the other npm tools
+#         (--allow-scripts flag, post-install smoke check). The package declares
+#         `node >=24.0.0` and takes about 642 MB once installed. `omo setup --yes`
+#         (imports providers, MCP servers and skills from an OpenCode
+#         configuration) is left to the user; the installer does not run it.
+#         (2) The oh-my-opencode addon row leaves the menu. Under OpenCode 2.x the
+#         plugin registers but adds nothing, and its own `uninstall` command no
+#         longer removes it (it cleans Codex state only), so the menu's remove
+#         action could not work. An existing install is removed by hand: drop
+#         its entry from ~/.config/opencode/opencode.json, then run
+#         `~/.local/bin/npm uninstall -g oh-my-opencode`. The addon functions
+#         below stay unreferenced until a later cleanup.
 # v1.16.0 OpenCode row moves to the 2.x npm package. (1) The menu installs
 #         `@opencode/cli` (OpenCode 2.x) instead of `opencode-ai` (1.x, last
 #         release 1.19.6). Both ship the `opencode` bin, so npm refuses to
@@ -161,7 +175,7 @@ declare -a TOOLS=(
     "@openai/codex|npm|@openai/codex|OpenAI Codex CLI"
     "antigravity|native|antigravity|Antigravity CLI"
     "@opencode/cli|npm|@opencode/cli|OpenCode CLI"
-    "oh-my-opencode|addon|oh-my-opencode|OpenCode - oh-my-opencode"
+    "omo-ai|npm|omo-ai|OmO AI coding agent"
 )
 
 # Arrays to store tool information
@@ -2624,7 +2638,7 @@ render_menu() {
     clear_screen
 
     print_box_header \
-        "Agentic Coders CLI Installer v1.16.0" \
+        "Agentic Coders CLI Installer v1.17.0" \
         "Toggle: skip->install/upgrade->remove | Input: 1,3,5 | Enter/P=proceed | Q=quit"
 
     print_section "MENU"

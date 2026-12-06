@@ -3,11 +3,11 @@ setlocal EnableDelayedExpansion
 set "SCRIPT_DIR=%~dp0"
 
 REM ###############################################
-REM Agentic Coders Installer v1.16.0
+REM Agentic Coders Installer v1.17.0
 REM Interactive installer for AI coding CLI tools
 REM Windows version (run in Anaconda Prompt or CMD)
 REM
-REM Recent improvements (v1.7.13-v1.16.0):
+REM Recent improvements (v1.7.13-v1.17.0):
 REM - v1.12.0: Replace retired Gemini CLI with Antigravity CLI (native agy installer);
 REM            purge Gemini CLI entry + oh-my-opencode --gemini auto-detect + static --gemini=no
 REM            (--gemini=no is the documented default; omitting it is safe and Gemini CLI is retired.
@@ -75,6 +75,15 @@ REM   opencode-ai is uninstalled before every @opencode/cli install or update (a
 REM   when it is not installed), and a failed uninstall stops the install.
 REM   The oh-my-opencode addon now needs an opencode that actually runs (opencode --version),
 REM   not only one on PATH.
+REM - v1.17.0: New npm row for OmO (npm package omo-ai, command omo): a standalone coding
+REM   agent from the author of oh-my-opencode, not an OpenCode plugin. It installs through
+REM   the same npm path as the other npm tools (with the --allow-scripts flag). The package
+REM   declares node >=24.0.0 and takes about 642 MB once installed. omo setup --yes (imports
+REM   providers, MCP servers and skills from an OpenCode configuration) is left to the user.
+REM   The oh-my-opencode addon row leaves the tool list: under OpenCode 2.x the plugin
+REM   registers but adds nothing, and its own uninstall command no longer removes it (it
+REM   cleans Codex state only), so the remove action could not work. Remove an existing
+REM   install by hand: drop its entry from opencode.json, then npm uninstall -g oh-my-opencode.
 
 REM Runtime flags (also configurable via env vars):
 REM   --yes, -y       Non-interactive mode (auto-proceed with defaults)
@@ -150,7 +159,7 @@ set "TOOL_2=moai-adk|native|moai-adk|MoAI Agent Development Kit"
 set "TOOL_3=@openai/codex|npm|@openai/codex|OpenAI Codex CLI"
 set "TOOL_4=antigravity|native|antigravity|Antigravity CLI"
 set "TOOL_5=@opencode/cli|npm|@opencode/cli|OpenCode CLI"
-set "TOOL_6=oh-my-opencode|addon|oh-my-opencode|OpenCode - oh-my-opencode"
+set "TOOL_6=omo-ai|npm|omo-ai|OmO AI coding agent"
 
 REM Action states (constants are a reference key; comparisons below use literals): 0=skip, 1=install, 2=remove, 3=upgrade
 set ACTION_SKIP=0
@@ -222,12 +231,12 @@ set "DESC_5=OpenCode CLI"
 set "BIN_5=opencode"
 set "VERARG_5=--version"
 
-set "NAME_6=OpenCode - oh-my-opencode"
-set "MGR_6=addon"
-set "PKG_6=oh-my-opencode"
-set "DESC_6=OpenCode - oh-my-opencode"
-set "BIN_6="
-set "VERARG_6="
+set "NAME_6=OmO AI coding agent"
+set "MGR_6=npm"
+set "PKG_6=omo-ai"
+set "DESC_6=OmO AI coding agent"
+set "BIN_6=omo"
+set "VERARG_6=--version"
 
 REM ###############################################
 REM MAIN EXECUTION
@@ -1772,7 +1781,7 @@ if "%DEBUG%"=="1" (
     cls
 )
 call :print_banner_sep
-echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.16.0%NC%
+echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.17.0%NC%
 echo Toggle: %CYAN%skip%NC% -^> %GREEN%install%NC%/%CYAN%upgrade%NC% -^> %RED%remove%NC%  Input: 1,3,5  Enter/P=proceed  Q=quit
 call :print_banner_sep
 echo.

@@ -1,6 +1,6 @@
-# Agentic CLI Installer v1.16.0
+# Agentic CLI Installer v1.17.0
 
-**Last Modified:** December 5, 2026
+**Last Modified:** December 6, 2026
 
 An interactive installer that manages multiple AI coding CLI tools from one place. It detects installed versions, fetches latest versions, and lets you install, update, or remove tools in a single run.
 
@@ -100,7 +100,7 @@ Note: Run the Windows installer from an Anaconda Prompt with a non-base conda en
 | [OpenAI Codex CLI](https://github.com/openai/codex) | `@openai/codex` | npm | `npm install -g @openai/codex` |
 | [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli) | `antigravity` | native | `curl -fsSL https://antigravity.google/cli/install.sh | bash` |
 | [OpenCode CLI](https://github.com/opencode-ai/opencode) | `@opencode/cli` | npm | `npm install -g @opencode/cli` |
-| [OpenCode - oh-my-opencode](https://github.com/opencode-ai/oh-my-opencode) | `oh-my-opencode` | addon | `bunx oh-my-opencode install [--flags]` |
+| [OmO](https://github.com/code-yeongyu/oh-my-openagent) | `omo-ai` | npm | `npm install -g omo-ai` |
 
 Note: on Linux/WSL, npm installs run through the nvm npm at `~/.local/bin/npm`. After an npm tool is installed or updated, leftover copies of it inside conda environments are listed and can be removed on request (asks `[y/N]`, defaults to No). On Windows, npm installs use the active conda environment's npm/Node (no system npm). No uv-managed tools are included.
 
@@ -224,6 +224,12 @@ Backup location: ~/.local/bin.backup
 ```
 
 ## Change Log
+
+### v1.17.0 - December 6, 2026
+
+- **New tool row: OmO**: the menu installs and updates the npm package `omo-ai`, which provides the `omo` command. OmO is a standalone coding agent, not an OpenCode plugin, and it requires Node >= 24. `omo setup --yes` imports an OpenCode configuration (providers, MCP servers, skills, default model) and is run by the user; the installer does not run it.
+- **Telemetry is left to the user**: the installer changes no telemetry setting. OmO reports that it sends usage telemetry by default and that it can be turned off with `DO_NOT_TRACK=1` or `OMO_DISABLE_TELEMETRY=1`.
+- **The oh-my-opencode addon row is removed**: under OpenCode 2.x the `oh-my-openagent` plugin registers but adds no agents or commands, and its own `uninstall` command no longer removes it (it cleans Codex state only), so the installer's remove action always failed. An existing install is removed by hand: drop its entry from the `plugin` array of `~/.config/opencode/opencode.json`, then run `~/.local/bin/npm uninstall -g oh-my-opencode`.
 
 ### v1.16.0 - December 6, 2026
 
