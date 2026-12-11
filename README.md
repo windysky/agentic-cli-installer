@@ -1,6 +1,6 @@
-# Agentic CLI Installer v1.17.0
+# Agentic CLI Installer v1.18.0
 
-**Last Modified:** December 6, 2026
+**Last Modified:** December 11, 2026
 
 An interactive installer that manages multiple AI coding CLI tools from one place. It detects installed versions, fetches latest versions, and lets you install, update, or remove tools in a single run.
 
@@ -29,7 +29,7 @@ cd <this repo> && git pull --ff-only && ./migrate_npm_to_nvm.sh --dry-run   # pr
 ./migrate_npm_to_nvm.sh                                                     # apply
 ```
 
-Windows (`install_coding_tools.bat`) is unchanged and remains conda-scoped: it uses the active conda environment's npm/Node. No uv-managed tools are included.
+Windows (`install_coding_tools.bat`) is also conda-free: it runs from PowerShell 5.1 or CMD, resolves Node/npm from user/system installs while ignoring conda paths, and auto-installs/upgrades Node.js LTS (as well as `jq` and `gh`) via `winget` when needed. No uv-managed tools are included.
 
 ### Installation
 
@@ -76,7 +76,7 @@ cd agentic-cli-installer
 .\install_coding_tools.bat --yes
 ```
 
-Note: Run the Windows installer from an Anaconda Prompt with a non-base conda environment active. The `.bat` remains conda-scoped (the v1.15.0 move to the nvm npm applies to Linux/WSL only).
+Note: Run the Windows installer from PowerShell 5.1 or CMD — conda is no longer required. Node/npm are resolved from user/system installs (ignoring conda paths), and Node.js LTS, `jq`, and `gh` are installed via `winget` when needed.
 
 ## Features
 
@@ -87,7 +87,7 @@ Note: Run the Windows installer from an Anaconda Prompt with a non-base conda en
 - **Cross-platform deployment script** for easy installation
 - **Non-interactive mode** with `--yes`/`-y` flag for automation
 - **Auto-install script** for processing multiple conda environments
-- **Conda-scoped npm** on Windows (no system npm check)
+- **Conda-free Node/npm** on Linux/WSL (nvm) and Windows (user/system Node/npm, auto-installed via `winget`)
 - **Installer integrity checks** using SHA-256 verification before running remote installers
 - **Managed uninstall safety** for MoAI-ADK using installer-owned path markers
 
@@ -102,7 +102,7 @@ Note: Run the Windows installer from an Anaconda Prompt with a non-base conda en
 | [OpenCode CLI](https://github.com/opencode-ai/opencode) | `@opencode/cli` | npm | `npm install -g @opencode/cli` |
 | [OmO](https://github.com/code-yeongyu/oh-my-openagent) | `omo-ai` | npm | `npm install -g omo-ai` |
 
-Note: on Linux/WSL, npm installs run through the nvm npm at `~/.local/bin/npm`. After an npm tool is installed or updated, leftover copies of it inside conda environments are listed and can be removed on request (asks `[y/N]`, defaults to No). On Windows, npm installs use the active conda environment's npm/Node (no system npm). No uv-managed tools are included.
+Note: on Linux/WSL, npm installs run through the nvm npm at `~/.local/bin/npm`. After an npm tool is installed or updated, leftover copies of it inside conda environments are listed and can be removed on request (asks `[y/N]`, defaults to No). On Windows, npm installs use a non-conda user/system Node/npm (auto-installed/upgraded via `winget` when missing or below the minimum, ignoring conda paths). No uv-managed tools are included.
 
 ## Usage
 
@@ -175,7 +175,7 @@ The `setup.sh` script provides automatic deployment:
 
 ## Notes
 
-- The script runs in any conda environment, `base` included, or with no conda at all. In `base` (or with no environment active), only the steps that would `conda install` into that environment (`gh` / `jq` for moai-adk) are skipped, with a warning. (Before v1.15.0 the script refused to run in `base`.)
+- On Linux/WSL, the script runs in any conda environment, `base` included, or with no conda at all. In `base` (or with no environment active), only the steps that would `conda install` into that environment (`gh` / `jq` for moai-adk) are skipped, with a warning. (Before v1.15.0 the script refused to run in `base`.) On Windows, `install_coding_tools.bat` requires no conda and installs `gh` and `jq` via `winget`.
 - Version checks use network calls; slow or blocked connections may show `Unknown` for latest versions.
 - The deployment script uses `~/.local/bin/` which follows the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html).
 
@@ -224,6 +224,12 @@ Backup location: ~/.local/bin.backup
 ```
 
 ## Change Log
+
+### v1.18.0 - December 11, 2026
+
+- **Windows installer is now conda-free**: `install_coding_tools.bat` runs directly from PowerShell 5.1 or CMD without requiring conda. Node/npm are resolved from user/system installs while ignoring conda paths.
+- **Auto-install via `winget` with registry PATH refresh**: when Node.js is missing or older than the minimum (`22.9.0`), the Windows installer upgrades or installs Node.js LTS (`OpenJS.NodeJS.LTS`) via `winget`. `jq` (`jqlang.jq`) and `gh` (`GitHub.cli`) are now installed via `winget` instead of `conda-forge`, and `PATH` is refreshed from the Windows registry afterwards.
+- **Windows fixes**: fixed PowerShell parameter binding and `npm.cmd` invocation. (Statically verified only; not yet run on a real Windows machine.)
 
 ### v1.17.0 - December 6, 2026
 

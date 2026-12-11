@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #############################################
-# Agentic Coders Installer v1.17.0
+# Agentic Coders Installer v1.18.0
 # Interactive installer for AI coding CLI tools
 #
 # Version history: v1.7.6 added security improvements, v1.7.12 fixed oh-my-opencode version detection
@@ -53,6 +53,12 @@ set -euo pipefail
 #         `conda install` into the active env (gh / jq) are skipped there. Leftover copies of
 #         an npm tool inside conda envs are reported and removable on consent [y/N].
 #         Windows .bat unchanged (still conda-scoped).
+# v1.18.0 Version sync only (no Linux/WSL behavior change). Windows
+#         install_coding_tools.bat is now conda-free: runs from PowerShell 5.1
+#         or CMD, resolves user/system Node/npm while ignoring conda paths,
+#         auto-installs/upgrades Node.js LTS and installs jq/gh via winget with
+#         registry PATH refresh, and fixes PowerShell parameter binding and
+#         npm.cmd invocation.
 # v1.17.0 (1) New npm row for OmO (`omo-ai`, command `omo`): a standalone coding
 #         agent from the author of oh-my-opencode, not an OpenCode plugin. It
 #         installs through the same npm path as the other npm tools
@@ -2638,7 +2644,7 @@ render_menu() {
     clear_screen
 
     print_box_header \
-        "Agentic Coders CLI Installer v1.17.0" \
+        "Agentic Coders CLI Installer v1.18.0" \
         "Toggle: skip->install/upgrade->remove | Input: 1,3,5 | Enter/P=proceed | Q=quit"
 
     print_section "MENU"

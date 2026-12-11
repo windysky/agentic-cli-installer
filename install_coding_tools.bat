@@ -3,11 +3,11 @@ setlocal EnableDelayedExpansion
 set "SCRIPT_DIR=%~dp0"
 
 REM ###############################################
-REM Agentic Coders Installer v1.17.0
+REM Agentic Coders Installer v1.18.0
 REM Interactive installer for AI coding CLI tools
 REM Windows version (run in PowerShell or CMD)
 REM
-REM Recent improvements (v1.7.13-v1.17.0):
+REM Recent improvements (v1.7.13-v1.18.0):
 REM - v1.12.0: Replace retired Gemini CLI with Antigravity CLI (native agy installer);
 REM            purge Gemini CLI entry + oh-my-opencode --gemini auto-detect + static --gemini=no
 REM            (--gemini=no is the documented default; omitting it is safe and Gemini CLI is retired.
@@ -84,6 +84,12 @@ REM   The oh-my-opencode addon row leaves the tool list: under OpenCode 2.x the 
 REM   registers but adds nothing, and its own uninstall command no longer removes it (it
 REM   cleans Codex state only), so the remove action could not work. Remove an existing
 REM   install by hand: drop its entry from opencode.json, then npm uninstall -g oh-my-opencode.
+REM - v1.18.0: Windows installer is now conda-free (runs from PowerShell 5.1 or CMD). Node/npm
+REM   are resolved from user/system installs while ignoring conda paths; Node.js LTS
+REM   (OpenJS.NodeJS.LTS) is auto-installed/upgraded via winget when missing or below the minimum
+REM   (22.9.0); jq (jqlang.jq) and gh (GitHub.cli) are now installed via winget instead of
+REM   conda-forge; PATH is refreshed from the registry after winget installs; fixed PowerShell
+REM   parameter binding and npm.cmd invocation.
 
 REM Runtime flags (also configurable via env vars):
 REM   --yes, -y       Non-interactive mode (auto-proceed with defaults)
@@ -1892,7 +1898,7 @@ if "%DEBUG%"=="1" (
     cls
 )
 call :print_banner_sep
-echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.17.0%NC%
+echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.18.0%NC%
 echo Toggle: %CYAN%skip%NC% -^> %GREEN%install%NC%/%CYAN%upgrade%NC% -^> %RED%remove%NC%  Input: 1,3,5  Enter/P=proceed  Q=quit
 call :print_banner_sep
 echo.

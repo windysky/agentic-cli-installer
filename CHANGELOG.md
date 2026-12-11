@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.18.0] - 2026-12-11
+
+### Changed
+
+- **Windows installer is now conda-free** (`install_coding_tools.bat`): runs directly from PowerShell 5.1 or CMD without requiring an Anaconda Prompt or an active conda environment.
+- **Non-conda Node/npm resolution on Windows** (`install_coding_tools.bat`): resolves Node.js and npm from user/system installations while ignoring conda paths.
+- **Auto-install/upgrade Node.js LTS via winget** (`install_coding_tools.bat`): when Node.js is missing or older than the minimum (`22.9.0`), the installer upgrades or installs `OpenJS.NodeJS.LTS` via `winget`.
+- **`jq` and `gh` installed via winget** (`install_coding_tools.bat`): MoAI-ADK dependencies `jq` (`jqlang.jq`) and `gh` (`GitHub.cli`) are now installed via `winget` instead of `conda-forge`.
+- **Registry PATH refresh after winget installs** (`install_coding_tools.bat`): reloads `PATH` from the Windows Machine and User registry keys after `winget` installs so newly installed tools are picked up in the same session.
+
+### Fixed
+
+- **PowerShell parameter binding and `npm.cmd` invocation** (`install_coding_tools.bat`): fixed PowerShell parameter binding issues and ensured npm is invoked reliably via `npm.cmd`.
+
+### Unchanged
+
+- **Linux/WSL & deployers**: `install_coding_tools.sh`, `setup.sh`, and `setup.bat` have no behavior changes (version sync only).
+
+> **Verification note:** The updated Windows flow in `install_coding_tools.bat` was statically verified only and has not yet been run on a real Windows machine.
+
 ## [1.17.0] - 2026-12-06
 
 ### Added
