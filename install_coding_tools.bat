@@ -5,7 +5,7 @@ set "SCRIPT_DIR=%~dp0"
 REM ###############################################
 REM Agentic Coders Installer v1.17.0
 REM Interactive installer for AI coding CLI tools
-REM Windows version (run in Anaconda Prompt or CMD)
+REM Windows version (run in PowerShell or CMD)
 REM
 REM Recent improvements (v1.7.13-v1.17.0):
 REM - v1.12.0: Replace retired Gemini CLI with Antigravity CLI (native agy installer);
@@ -244,12 +244,12 @@ REM ###############################################
 
 if "%DEBUG%"=="1" call :debug_env
 
-call :dbg %BLUE%[STEP]%NC% check_conda_environment
-call :check_conda_environment
-set "RC=%errorlevel%"
-if not "%RC%"=="0" (
-    call :die "check_conda_environment" "%RC%"
-    exit /b %RC%
+call :dbg %BLUE%[STEP]%NC% resolve_npm_toolchain
+call :resolve_npm_toolchain
+if defined NODE_BIN if defined NPM_BIN (
+    echo %BLUE%[INFO]%NC% Node.js/npm toolchain: %CYAN%!NODE_BIN!%NC% ^(%CYAN%!NPM_BIN!%NC%^)
+) else (
+    echo %YELLOW%[WARNING]%NC% Node.js/npm not found yet; npm-managed tools will require Node.js ^>= %MIN_NODEJS_VERSION%.
 )
 
 call :dbg %BLUE%[STEP]%NC% check_curl
@@ -459,14 +459,21 @@ call :log %CYAN%%BOLD%Debug mode enabled%NC%
 call :log   Script: %CYAN%"%~f0"%NC%
 call :log   CWD:    %CYAN%"%CD%"%NC%
 call :log   ComSpec:%CYAN% "%ComSpec%"%NC%
-call :log   CONDA_DEFAULT_ENV=%CYAN%!CONDA_DEFAULT_ENV!%NC%
 call :log   DEBUG=%CYAN%!DEBUG!%NC% NO_COLOR=%CYAN%!NO_COLOR!%NC% NO_PREFETCH=%CYAN%!NO_PREFETCH!%NC%
-call :resolve_conda_npm
-call :log   CONDA_NPM=%CYAN%!CONDA_NPM!%NC%
+call :resolve_npm_toolchain
+call :log   NODE_BIN=%CYAN%!NODE_BIN!%NC%
+call :log   NPM_BIN=%CYAN%!NPM_BIN!%NC%
+call :log   NPM_PREFIX=%CYAN%!NPM_PREFIX!%NC%
 call :log
 call :log %BLUE%[INFO]%NC% Executable resolution (where):
 where cmd 1>>"%LOGFILE%" 2>&1
 where cmd
+where node 1>>"%LOGFILE%" 2>&1
+where node
+where npm 1>>"%LOGFILE%" 2>&1
+where npm
+where winget 1>>"%LOGFILE%" 2>&1
+where winget
 where uv 1>>"%LOGFILE%" 2>&1
 where uv
 where curl 1>>"%LOGFILE%" 2>&1
@@ -476,59 +483,117 @@ where powershell
 call :log
 exit /b 0
 
-:resolve_conda_npm
-set "CONDA_NPM="
-set "CONDA_NODE="
-set "CONDA_BASE="
-if defined CONDA_PREFIX set "CONDA_BASE=!CONDA_PREFIX!"
-if not defined CONDA_BASE if defined CONDA_DEFAULT_ENV (
-    for /f "delims=" %%p in ('conda info --base 2^>nul') do set "CONDA_ROOT=%%p"
-    if defined CONDA_ROOT set "CONDA_BASE=!CONDA_ROOT!\envs\!CONDA_DEFAULT_ENV!"
+:is_conda_path
+REM Returns 0 if the path belongs to a conda/mamba environment, 1 otherwise.
+set "icp_cand=%~1"
+if not defined icp_cand exit /b 1
+set "icp_test=|!icp_cand!"
+
+if defined CONDA_PREFIX (
+    set "icp_cp=!CONDA_PREFIX!"
+    if "!icp_cp:~-1!"=="\" set "icp_cp=!icp_cp:~0,-1!"
+    if /I "!icp_cand!"=="!icp_cp!" exit /b 0
+    for /f "delims=" %%C in ("|!icp_cp!\") do if /I not "!icp_test:%%C=!"=="!icp_test!" exit /b 0
 )
 
-if defined CONDA_BASE (
-    call :probe_conda_npm "!CONDA_BASE!"
+if defined CONDA_EXE (
+    for %%E in ("!CONDA_EXE!") do set "icp_cedir=%%~dpE"
+    if defined icp_cedir (
+        for %%D in ("!icp_cedir!..") do set "icp_ce=%%~fD"
+        if defined icp_ce (
+            if "!icp_ce:~-1!"=="\" set "icp_ce=!icp_ce:~0,-1!"
+            if /I "!icp_cand!"=="!icp_ce!" exit /b 0
+            for /f "delims=" %%C in ("|!icp_ce!\") do if /I not "!icp_test:%%C=!"=="!icp_test!" exit /b 0
+        )
+    )
 )
 
-if defined CONDA_NPM exit /b 0
+if /I not "!icp_cand:\miniconda=!"=="!icp_cand!" exit /b 0
+if /I not "!icp_cand:\anaconda=!"=="!icp_cand!" exit /b 0
+if /I not "!icp_cand:\miniforge=!"=="!icp_cand!" exit /b 0
+if /I not "!icp_cand:\mambaforge=!"=="!icp_cand!" exit /b 0
+if /I not "!icp_cand:\micromamba=!"=="!icp_cand!" exit /b 0
+if /I not "!icp_cand:\.conda\=!"=="!icp_cand!" exit /b 0
+if /I not "!icp_cand:\condabin\=!"=="!icp_cand!" exit /b 0
 
-REM Fallback: if npm is on PATH, only accept it if it's inside CONDA_BASE
-if defined CONDA_BASE (
-    set "BASE_LEN="
-    for /f "delims=" %%l in ('powershell -NoProfile -Command "('%CONDA_BASE%').Length" 2^>nul') do set "BASE_LEN=%%l"
-    if defined BASE_LEN (
-        for /f "delims=" %%p in ('where npm 2^>nul') do (
-            set "cand=%%p"
-            if /I "!cand:~0,%BASE_LEN%!"=="%CONDA_BASE%" (
-                set "CONDA_NPM=%%p"
-                exit /b 0
+set "icp_dir=%~dp1"
+if not defined icp_dir exit /b 1
+if exist "!icp_dir!conda-meta" exit /b 0
+if exist "!icp_dir!..\conda-meta" exit /b 0
+if exist "!icp_dir!..\..\conda-meta" exit /b 0
+exit /b 1
+
+:resolve_npm_toolchain
+REM Pure-batch resolver for system/user Node.js and npm (filtering via :is_conda_path).
+REM Sets NODE_BIN, NODE_DIR, NPM_PREFIX, and NPM_BIN, and idempotently prepends
+REM NPM_PREFIX and NODE_DIR to session PATH so user-prefix npm wins over bundled npm.
+REM Returns 0 when both NODE_BIN and NPM_BIN are resolved, 1 otherwise (leaving
+REM NODE_BIN/NODE_DIR/NPM_PREFIX populated when Node.js was found without npm).
+set "NODE_BIN="
+set "NODE_DIR="
+set "NPM_BIN="
+set "NPM_PREFIX="
+
+for /f "delims=" %%p in ('where node 2^>nul') do (
+    if not defined NODE_BIN if /I "%%~xp"==".exe" (
+        call :is_conda_path "%%p"
+        if errorlevel 1 set "NODE_BIN=%%p"
+    )
+)
+if not defined NODE_BIN if defined ProgramFiles if exist "!ProgramFiles!\nodejs\node.exe" set "NODE_BIN=!ProgramFiles!\nodejs\node.exe"
+if not defined NODE_BIN if defined NVM_SYMLINK if exist "!NVM_SYMLINK!\node.exe" set "NODE_BIN=!NVM_SYMLINK!\node.exe"
+if not defined NODE_BIN if defined LOCALAPPDATA if exist "!LOCALAPPDATA!\Programs\nodejs\node.exe" set "NODE_BIN=!LOCALAPPDATA!\Programs\nodejs\node.exe"
+
+if defined NODE_BIN (
+    for %%D in ("!NODE_BIN!") do set "NODE_DIR=%%~dpD"
+    if "!NODE_DIR:~-1!"=="\" set "NODE_DIR=!NODE_DIR:~0,-1!"
+)
+
+if defined NPM_CONFIG_PREFIX (
+    set "NPM_PREFIX=!NPM_CONFIG_PREFIX!"
+) else if defined NODE_DIR (
+    if defined NVM_SYMLINK (
+        set "rnt_nvm=!NVM_SYMLINK!"
+        if "!rnt_nvm:~-1!"=="\" set "rnt_nvm=!rnt_nvm:~0,-1!"
+        if /I "!NODE_DIR!"=="!rnt_nvm!" set "NPM_PREFIX=!NODE_DIR!"
+    )
+    if not defined NPM_PREFIX if /I not "!NODE_DIR:fnm_multishells=!"=="!NODE_DIR!" set "NPM_PREFIX=!NODE_DIR!"
+)
+if not defined NPM_PREFIX if defined APPDATA set "NPM_PREFIX=!APPDATA!\npm"
+if defined NPM_PREFIX if "!NPM_PREFIX:~-1!"=="\" set "NPM_PREFIX=!NPM_PREFIX:~0,-1!"
+
+if defined NPM_PREFIX if exist "!NPM_PREFIX!\npm.cmd" set "NPM_BIN=!NPM_PREFIX!\npm.cmd"
+if not defined NPM_BIN if defined NODE_DIR if exist "!NODE_DIR!\npm.cmd" set "NPM_BIN=!NODE_DIR!\npm.cmd"
+if not defined NPM_BIN (
+    for /f "delims=" %%p in ('where npm 2^>nul') do (
+        if not defined NPM_BIN (
+            set "rnt_ext=%%~xp"
+            if /I "!rnt_ext!"==".cmd" (
+                call :is_conda_path "%%p"
+                if errorlevel 1 set "NPM_BIN=%%p"
+            ) else if /I "!rnt_ext!"==".exe" (
+                call :is_conda_path "%%p"
+                if errorlevel 1 set "NPM_BIN=%%p"
             )
         )
     )
 )
-exit /b 1
 
-:probe_conda_npm
-set "base=%~1"
-if "%base%"=="" exit /b 1
-REM On Windows conda/miniconda, node.exe and npm.cmd live in the ENV ROOT
-REM (e.g. ...\envs\<name>\node.exe), not Scripts\ or Library\bin\. Check the
-REM root first, then the alternate locations some packages use. Missing the
-REM env root left CONDA_NODE unset, so the engine-aware npm picker always fell
-REM through to the unfiltered latest tag on Windows (EBADENGINE on a non-LTS
-REM node). See install_coding_tools.sh get_conda_node_path for the Unix twin.
-if exist "%base%\npm.cmd" set "CONDA_NPM=%base%\npm.cmd"
-if not defined CONDA_NPM if exist "%base%\npm.exe" set "CONDA_NPM=%base%\npm.exe"
-if not defined CONDA_NPM if exist "%base%\Scripts\npm.cmd" set "CONDA_NPM=%base%\Scripts\npm.cmd"
-if not defined CONDA_NPM if exist "%base%\Scripts\npm.exe" set "CONDA_NPM=%base%\Scripts\npm.exe"
-if not defined CONDA_NPM if exist "%base%\Library\bin\npm.cmd" set "CONDA_NPM=%base%\Library\bin\npm.cmd"
-if not defined CONDA_NPM if exist "%base%\Library\bin\npm.exe" set "CONDA_NPM=%base%\Library\bin\npm.exe"
+set "rnt_head="
+if defined NPM_PREFIX if exist "!NPM_PREFIX!" set "rnt_head=!NPM_PREFIX!"
+if defined NODE_DIR if exist "!NODE_DIR!" (
+    if defined rnt_head (
+        if /I not "!NODE_DIR!"=="!NPM_PREFIX!" set "rnt_head=!rnt_head!;!NODE_DIR!"
+    ) else (
+        set "rnt_head=!NODE_DIR!"
+    )
+)
+if defined rnt_head (
+    set "rnt_p=|!PATH!;"
+    for /f "delims=" %%P in ("|!rnt_head!;") do if /I "!rnt_p:%%P=!"=="!rnt_p!" set "PATH=!rnt_head!;!PATH!"
+)
 
-if exist "%base%\node.exe" set "CONDA_NODE=%base%\node.exe"
-if not defined CONDA_NODE if exist "%base%\Scripts\node.exe" set "CONDA_NODE=%base%\Scripts\node.exe"
-if not defined CONDA_NODE if exist "%base%\Library\bin\node.exe" set "CONDA_NODE=%base%\Library\bin\node.exe"
-
-if defined CONDA_NPM exit /b 0
+if defined NODE_BIN if defined NPM_BIN exit /b 0
 exit /b 1
 
 :ensure_npm_prerequisite
@@ -544,49 +609,11 @@ for /L %%i in (1,1,%TOOLS_COUNT%) do (
 call :dbg %BLUE%[DEBUG]%NC% has_npm_tool=!has_npm_tool!
 if "!has_npm_tool!"=="0" exit /b 0
 
-if not defined CONDA_DEFAULT_ENV if not defined CONDA_PREFIX (
-    echo %RED%[ERROR]%NC% Conda environment is not active. npm tools require conda npm.
-    echo Activate a conda environment and re-run this installer.
-    exit /b 1
-)
-
-where conda >nul 2>nul
-if errorlevel 1 (
-    echo %RED%[ERROR]%NC% conda not found. npm tools require conda-provided Node.js/npm.
-    exit /b 1
-)
-
-call :resolve_conda_npm
-if errorlevel 1 (
-    echo %YELLOW%[WARNING]%NC% npm is not installed in the active conda environment but required for npm-managed tools.
-    echo Installing Node.js + npm via conda...
-    call :conda_install_nodejs
-    if errorlevel 1 (
-        echo %RED%[ERROR]%NC% Failed to install Node.js/npm via conda.
-        exit /b 1
-    )
-)
-
-call :resolve_conda_npm
-if errorlevel 1 (
-    echo %YELLOW%[WARNING]%NC% npm still missing after the conda install. Bootstrapping npm with the environment's Node.js...
-    call :bootstrap_npm_from_registry
-    call :resolve_conda_npm
-)
-if not defined CONDA_NPM (
-    echo %RED%[ERROR]%NC% npm installation via conda completed but npm is still not available.
-    exit /b 1
-)
-
-REM Ensure Node.js meets minimum version inside the conda environment
+REM Resolve Node.js and verify minimum version first
+call :resolve_npm_toolchain
 set "NODE_VERSION="
-if defined CONDA_NODE (
-    for /f "delims=" %%v in ('"%CONDA_NODE%" --version 2^>nul') do (
-        if not "%%v"=="" set "NODE_VERSION=%%v"
-    )
-)
-if not defined NODE_VERSION (
-    for /f "delims=" %%v in ('node --version 2^>nul') do (
+if defined NODE_BIN (
+    for /f "delims=" %%v in ('%ComSpec% /d /c ""!NODE_BIN!" --version" 2^>nul') do (
         if not "%%v"=="" set "NODE_VERSION=%%v"
     )
 )
@@ -601,58 +628,52 @@ if not defined NODE_VERSION (
     if errorlevel 1 set "NEED_NODE_UPDATE=1"
 )
 if "!NEED_NODE_UPDATE!"=="1" (
-    echo %YELLOW%[WARNING]%NC% Node.js !NODE_VERSION! is below required %MIN_NODEJS_VERSION%. Updating via conda...
-    call :conda_install_nodejs
-    if errorlevel 1 (
-        echo %RED%[ERROR]%NC% Failed to install/update Node.js via conda.
-        exit /b 1
-    )
-    call :resolve_conda_npm
-    if errorlevel 1 (
-        echo %RED%[ERROR]%NC% npm/Node path not found after Node.js update.
-        exit /b 1
-    )
-    set "NODE_VERSION="
-    if defined CONDA_NODE (
-        for /f "delims=" %%v in ('"%CONDA_NODE%" --version 2^>nul') do (
-            if not "%%v"=="" set "NODE_VERSION=%%v"
-        )
-    )
     if defined NODE_VERSION (
-        if /I "!NODE_VERSION:~0,1!"=="v" set "NODE_VERSION=!NODE_VERSION:~1!"
+        echo %RED%[ERROR]%NC% Node.js !NODE_VERSION! is below required %MIN_NODEJS_VERSION%.
+    ) else (
+        echo %RED%[ERROR]%NC% Node.js ^>= %MIN_NODEJS_VERSION% not found.
     )
-    if not defined NODE_VERSION (
-        echo %RED%[ERROR]%NC% Node.js update completed but version is unavailable.
-        exit /b 1
-    )
-    powershell -NoProfile -Command "try { if ([version]'!NODE_VERSION!' -ge [version]'%MIN_NODEJS_VERSION%') { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
+    echo Please install or upgrade Node.js LTS ^(%MIN_NODEJS_VERSION% or newer^) and re-run this installer:
+    echo   %CYAN%winget install --id OpenJS.NodeJS.LTS -e --source winget%NC%
+    echo   or download from %CYAN%https://nodejs.org/%NC%
+    exit /b 1
+)
+echo %BLUE%[INFO]%NC% Node.js ready ^(!NODE_VERSION!^)
+
+if not defined NPM_BIN (
+    echo %YELLOW%[WARNING]%NC% npm is missing for Node.js !NODE_VERSION!. Bootstrapping npm from registry.npmjs.org...
+    call :bootstrap_npm_from_registry
     if errorlevel 1 (
-        echo %RED%[ERROR]%NC% Node.js version remains below %MIN_NODEJS_VERSION% (^!NODE_VERSION!^)
+        echo %RED%[ERROR]%NC% Failed to bootstrap npm.
         exit /b 1
     )
-    echo %GREEN%[SUCCESS]%NC% Node.js ready (^!NODE_VERSION!^) in conda env
+    call :resolve_npm_toolchain
+)
+if not defined NPM_BIN (
+    echo %RED%[ERROR]%NC% npm bootstrap completed but npm is still not available.
+    exit /b 1
 )
 
-call :dbg %BLUE%[DEBUG]%NC% querying conda npm --version
-for /f "delims=" %%v in ('"!CONDA_NPM!" --version 2^>nul') do (
+call :dbg %BLUE%[DEBUG]%NC% querying npm --version
+for /f "delims=" %%v in ('%ComSpec% /d /c ""!NPM_BIN!" --version" 2^>nul') do (
     if not "%%v"=="" set "NPM_VERSION=%%v"
 )
 
 call :dbg %BLUE%[DEBUG]%NC% NPM_VERSION=!NPM_VERSION!
 if not defined NPM_VERSION (
-    echo %YELLOW%[WARNING]%NC% npm exists in the conda env but does not run ^(broken node/npm pairing^). Bootstrapping npm...
+    echo %YELLOW%[WARNING]%NC% npm exists but does not run ^(broken node/npm pairing^). Bootstrapping npm...
     call :bootstrap_npm_from_registry
     if errorlevel 1 (
-        echo %RED%[ERROR]%NC% Unable to determine npm version from conda npm.
+        echo %RED%[ERROR]%NC% Unable to determine npm version.
         exit /b 1
     )
-    call :resolve_conda_npm
-    for /f "delims=" %%v in ('"!CONDA_NPM!" --version 2^>nul') do (
+    call :resolve_npm_toolchain
+    for /f "delims=" %%v in ('%ComSpec% /d /c ""!NPM_BIN!" --version" 2^>nul') do (
         if not "%%v"=="" set "NPM_VERSION=%%v"
     )
 )
 if not defined NPM_VERSION (
-    echo %RED%[ERROR]%NC% Unable to determine npm version from conda npm.
+    echo %RED%[ERROR]%NC% Unable to determine npm version.
     exit /b 1
 )
 
@@ -661,17 +682,20 @@ set "AGENTIC_NPM_VER=!NPM_VERSION!"
 powershell -NoProfile -Command "try { if ([version]$env:AGENTIC_NPM_VER -ge [version]'%MIN_NPM_VERSION%') { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
 if errorlevel 1 (
     echo %YELLOW%[WARNING]%NC% npm version !NPM_VERSION! is below required %MIN_NPM_VERSION%.
-    echo Updating npm via conda npm...
+    echo Updating npm...
     REM Pin to a version this node can run. The latest tag may resolve to a
     REM release whose engines.node excludes this node, and this is the
     REM prerequisite chain: a failure here blocks every npm-managed tool.
     call :npm_install_target "" NPM_TARGET
-    call "!CONDA_NPM!" install -g npm@!NPM_TARGET!
+    call "!NPM_BIN!" install -g npm@!NPM_TARGET!
     if errorlevel 1 (
-        echo %RED%[ERROR]%NC% npm update failed. Please run: npm install -g npm@!NPM_TARGET! ^(within the conda env^)
+        echo %RED%[ERROR]%NC% npm update failed. Please run: npm install -g npm@!NPM_TARGET!
         exit /b 1
     )
-    for /f "delims=" %%v in ('"!CONDA_NPM!" --version 2^>nul') do (
+    call :resolve_npm_toolchain
+    set "NPM_ALLOW_SCRIPTS_READY=0"
+    set "NPM_VERSION="
+    for /f "delims=" %%v in ('%ComSpec% /d /c ""!NPM_BIN!" --version" 2^>nul') do (
         if not "%%v"=="" set "NPM_VERSION=%%v"
     )
     set "AGENTIC_NPM_VER=!NPM_VERSION!"
@@ -687,37 +711,24 @@ if errorlevel 1 (
 )
 exit /b 0
 
-:conda_install_nodejs
-REM Install/upgrade Node.js (conda-forge builds bundle npm) with a retry ladder:
-REM pinned install -> conda update -> unpinned install. Old environments with
-REM pinned dependencies can fail the pinned solve, so degrade gracefully.
-call conda install -y -c conda-forge "nodejs>=%MIN_NODEJS_VERSION%"
-if not errorlevel 1 exit /b 0
-echo %YELLOW%[WARNING]%NC% Pinned nodejs solve failed ^(solver conflict?^). Retrying with 'conda update nodejs'...
-call conda update -y -c conda-forge nodejs
-if not errorlevel 1 exit /b 0
-echo %YELLOW%[WARNING]%NC% conda update failed. Retrying with an unpinned 'conda install nodejs'...
-call conda install -y -c conda-forge nodejs
-if not errorlevel 1 exit /b 0
-exit /b 1
-
 :bootstrap_npm_from_registry
-REM Manual npm (re)install for a conda env whose Node.js is current but whose
-REM npm is missing or broken: download the official npm tarball and let the
-REM env's node.exe install it into the environment prefix (automates the
-REM manual "update node first, then install npm" recovery).
-if not defined CONDA_NODE call :resolve_conda_npm
-if not defined CONDA_NODE (
-    echo %RED%[ERROR]%NC% Cannot bootstrap npm: node.exe not found in the conda environment.
+REM Manual npm (re)install when Node.js is current but npm is missing or broken:
+REM download the official npm tarball and let NODE_BIN install it into NPM_PREFIX
+REM (automates the manual "update node first, then install npm" recovery).
+if not defined NODE_BIN call :resolve_npm_toolchain
+if not defined NODE_BIN (
+    echo %RED%[ERROR]%NC% Cannot bootstrap npm: node.exe not found.
     exit /b 1
 )
+if not defined NPM_PREFIX set "NPM_PREFIX=%APPDATA%\npm"
+if not exist "!NPM_PREFIX!" mkdir "!NPM_PREFIX!" >nul 2>nul
 REM Pick the newest npm this very node can run. The install below uses
 REM --force, so an EBADENGINE mismatch is not merely refused: a partial forced
-REM install can leave the environment without a working npm, i.e. the repair
+REM install can leave the toolchain without a working npm, i.e. the repair
 REM path would break what it was invoked to fix.
 set "NPM_BOOT_VER="
 set "NPM_BOOT_NODEVER="
-for /f "delims=" %%v in ('%ComSpec% /d /c ""!CONDA_NODE!" --version" 2^>nul') do set "NPM_BOOT_NODEVER=%%v"
+for /f "delims=" %%v in ('%ComSpec% /d /c ""!NODE_BIN!" --version" 2^>nul') do set "NPM_BOOT_NODEVER=%%v"
 call :get_npm_installable_version "!NPM_BOOT_NODEVER!" NPM_BOOT_VER
 if not defined NPM_BOOT_VER (
     echo %RED%[ERROR]%NC% Could not determine an installable npm version from registry.npmjs.org.
@@ -742,11 +753,11 @@ if errorlevel 1 (
     rmdir /s /q "%NPM_BOOT_TMP%" >nul 2>nul
     exit /b 1
 )
-REM npm installs itself into the prefix derived from the invoking node.exe;
-REM --force overwrites remnants of a broken npm.
-call "!CONDA_NODE!" "%NPM_BOOT_TMP%\package\bin\npm-cli.js" install -g --force npm@!NPM_BOOT_VER!
+REM Install npm into the user-writable NPM_PREFIX; --force overwrites remnants
+REM of a broken npm without requiring elevation.
+call "!NODE_BIN!" "%NPM_BOOT_TMP%\package\bin\npm-cli.js" install -g --prefix "!NPM_PREFIX!" --force npm@!NPM_BOOT_VER!
 if errorlevel 1 (
-    echo %RED%[ERROR]%NC% Node.js failed to install npm !NPM_BOOT_VER! into the conda environment.
+    echo %RED%[ERROR]%NC% Node.js failed to install npm !NPM_BOOT_VER! into !NPM_PREFIX!.
     rmdir /s /q "%NPM_BOOT_TMP%" >nul 2>nul
     exit /b 1
 )
@@ -759,8 +770,9 @@ call :dbg %BLUE%[DEBUG]%NC% checking `where uv`
 where uv >nul 2>nul
 if errorlevel 1 (
     echo %RED%[ERROR]%NC% uv is not installed but required for uv-managed tools.
-    echo Install uv with conda:
-    echo   %CYAN%conda install -c conda-forge uv%NC%
+    echo Install uv with winget or PowerShell:
+    echo   %CYAN%winget install --id astral-sh.uv -e --source winget%NC%
+    echo   %CYAN%powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"%NC%
     exit /b 1
 )
 exit /b 0
@@ -772,11 +784,6 @@ if errorlevel 1 (
     echo Install curl or use Windows 10+
     exit /b 1
 )
-exit /b 0
-
-:check_system_npm
-REM System npm is not used on Windows; conda npm is required.
-echo %BLUE%[INFO]%NC% Skipping system npm check on Windows ^(conda npm only^).
 exit /b 0
 
 :verify_file_sha256
@@ -922,29 +929,6 @@ del "%moai_tmp%" >nul 2>nul
 if not "%RC%"=="0" (
     echo %RED%[ERROR]%NC% Failed to run MoAI-ADK installer
     exit /b %RC%
-)
-exit /b 0
-
-:check_conda_environment
-REM Check if conda environment is active
-if defined CONDA_DEFAULT_ENV (
-    REM Conda environment is active
-    if /I "%CONDA_DEFAULT_ENV%"=="base" (
-        echo %RED%[ERROR]%NC% Cannot install tools in the base conda environment.
-        echo.
-        echo %YELLOW%For safety and to avoid conflicts, please create and use a non-base conda environment.%NC%
-        echo.
-        echo To create a new environment:
-        echo   %CYAN%conda create -n agentic-tools python=3.11%NC%
-        echo   %CYAN%conda activate agentic-tools%NC%
-        echo.
-        echo Then run this script again.
-        echo.
-        exit /b 1
-    ) else (
-        set "ENV_NAME=%CONDA_DEFAULT_ENV%"
-        echo %BLUE%[INFO]%NC% Using conda environment: %CYAN%!ENV_NAME!%NC%
-    )
 )
 exit /b 0
 
@@ -1097,12 +1081,12 @@ exit /b 0
 set "pkg=%~1"
 set "outvar=%~2"
 set "%outvar%="
-call :resolve_conda_npm
+call :resolve_npm_toolchain
 if errorlevel 1 exit /b 0
 
 if "%NPM_LIST_JSON_READY%"=="0" (
     if not defined NPM_LIST_JSON_CACHE set "NPM_LIST_JSON_CACHE=%TEMP%\npm_list_%RANDOM%.json"
-    "!CONDA_NPM!" list -g --depth=0 --json >"!NPM_LIST_JSON_CACHE!" 2>nul
+    call "!NPM_BIN!" list -g --depth=0 --json >"!NPM_LIST_JSON_CACHE!" 2>nul
     set "NPM_LIST_JSON_READY=1"
 )
 
@@ -1115,7 +1099,7 @@ if defined json_size if !json_size! GTR %MAX_JSON_SIZE% (
     exit /b 0
 )
 
-for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($jsonPath, $pkg); $ErrorActionPreference='SilentlyContinue'; if (Test-Path $jsonPath) { $jsonText = Get-Content -Raw $jsonPath; if ($jsonText) { $json = ConvertFrom-Json -InputObject $jsonText; if ($json -and $json.dependencies) { $dep = $json.dependencies.$pkg; if ($dep -and $dep.version) { Write-Output $dep.version } } } }" -jsonPath "!NPM_LIST_JSON_CACHE!" -pkg "!pkg!" 2^>nul') do (
+for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($jsonPath, $pkg); $ErrorActionPreference='SilentlyContinue'; if (Test-Path $jsonPath) { $jsonText = Get-Content -Raw $jsonPath; if ($jsonText) { $json = ConvertFrom-Json -InputObject $jsonText; if ($json -and $json.dependencies) { $dep = $json.dependencies.$pkg; if ($dep -and $dep.version) { Write-Output $dep.version } } } } }" "!NPM_LIST_JSON_CACHE!" "!pkg!" 2^>nul') do (
     if not "%%v"=="" set "%outvar%=%%v"
 )
 exit /b 0
@@ -1170,7 +1154,7 @@ if defined PLUGIN_VER (
     set "PINNED_VER=%PLUGIN_VER%"
 )
 
-REM Prefer actual npm global installed version in active conda env.
+REM Prefer actual npm global installed version.
 call :get_installed_npm_version "oh-my-opencode" %outvar%
 
 REM Fallback: OpenCode cache state for resolved installed version.
@@ -1239,9 +1223,9 @@ REM Get npm's own installed version
 :get_installed_npm_self_version
 set "outvar=%~1"
 set "%outvar%="
-call :resolve_conda_npm
+call :resolve_npm_toolchain
 if errorlevel 1 exit /b 0
-for /f "delims=" %%v in ('"!CONDA_NPM!" --version 2^>nul') do (
+for /f "delims=" %%v in ('%ComSpec% /d /c ""!NPM_BIN!" --version" 2^>nul') do (
     if not "%%v"=="" set "%outvar%=%%v"
 )
 exit /b 0
@@ -1252,15 +1236,15 @@ REM The dist-tag latest is not necessarily installable: npm 12 restricts
 REM engines.node to the even-numbered LTS lines plus 26 and above, so it
 REM excludes odd-numbered non-LTS lines such as node 25 and installing it
 REM there aborts with EBADENGINE. Ask instead for the newest release the
-REM conda environment own node accepts.
+REM resolved node.exe accepts.
 :get_latest_npm_self_version
 	set "outvar=%~1"
 	set "%outvar%="
 	where curl >nul 2>nul
 	if errorlevel 1 exit /b 0
-	if not defined CONDA_NODE call :resolve_conda_npm
+	if not defined NODE_BIN call :resolve_npm_toolchain
 	set "NPMSELF_NODEVER="
-	if defined CONDA_NODE for /f "delims=" %%v in ('%ComSpec% /d /c ""!CONDA_NODE!" --version" 2^>nul') do set "NPMSELF_NODEVER=%%v"
+	if defined NODE_BIN for /f "delims=" %%v in ('%ComSpec% /d /c ""!NODE_BIN!" --version" 2^>nul') do set "NPMSELF_NODEVER=%%v"
 	call :get_npm_installable_version "!NPMSELF_NODEVER!" %outvar%
 	exit /b 0
 
@@ -1268,7 +1252,7 @@ REM Shared engine-aware npm version picker.
 REM   arg 1 = node version to test against, may be empty or vX.Y.Z
 REM   arg 2 = name of the variable that receives the chosen npm version
 REM
-REM The decision runs in the conda environment own node.exe rather than in
+REM The decision runs in the resolved node.exe rather than in
 REM PowerShell: Windows PowerShell 5.1 ConvertFrom-Json enforces a maxJsonLength
 REM near 2 MB and the abbreviated packument is larger than that, so parsing it
 REM in PowerShell would throw on exactly the machines this check exists for.
@@ -1278,7 +1262,7 @@ REM NPMPICK_B64 below is the base64 of that script. install_coding_tools.sh
 REM carries the readable twin: semver_comparator_satisfied, semver_range_satisfied
 REM and npm_pick_installable_version. The two MUST stay in agreement.
 REM
-REM Fails OPEN everywhere: no conda node, no network, an unreadable document or
+REM Fails OPEN everywhere: no node, no network, an unreadable document or
 REM a range syntax the evaluator does not implement all fall through to
 REM :npmpick_legacy, which is the pre-check behavior of asking the registry
 REM for whatever it calls latest.
@@ -1286,8 +1270,8 @@ REM for whatever it calls latest.
 set "npmpick_nodever=%~1"
 set "npmpick_out=%~2"
 set "%npmpick_out%="
-if not defined CONDA_NODE call :resolve_conda_npm
-if not defined CONDA_NODE goto npmpick_legacy
+if not defined NODE_BIN call :resolve_npm_toolchain
+if not defined NODE_BIN goto npmpick_legacy
 
 set "NPMPICK_B64=%TEMP%\npmpick-%RANDOM%%RANDOM%.b64"
 set "NPMPICK_JS=%TEMP%\npmpick-%RANDOM%%RANDOM%.js"
@@ -1300,7 +1284,7 @@ set "NPMPICK_JS=%TEMP%\npmpick-%RANDOM%%RANDOM%.js"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "[IO.File]::WriteAllBytes($env:NPMPICK_JS,[Convert]::FromBase64String(((Get-Content -Raw $env:NPMPICK_B64) -replace '\s','')))" >nul 2>nul
 del "%NPMPICK_B64%" >nul 2>nul
 if not exist "%NPMPICK_JS%" goto npmpick_legacy
-for /f "delims=" %%v in ('%ComSpec% /d /c ""!CONDA_NODE!" "%NPMPICK_JS%" %npmpick_nodever%" 2^>nul') do set "%npmpick_out%=%%v"
+for /f "delims=" %%v in ('%ComSpec% /d /c ""!NODE_BIN!" "%NPMPICK_JS%" %npmpick_nodever%" 2^>nul') do set "%npmpick_out%=%%v"
 del "%NPMPICK_JS%" >nul 2>nul
 set "NPMPICK_B64="
 set "NPMPICK_JS="
@@ -1336,8 +1320,8 @@ echo %npmtgt_pref%| findstr /R /C:"^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" >nul 
 if not errorlevel 1 set "npmtgt_val=%npmtgt_pref%"
 if defined npmtgt_val goto npm_install_target_done
 set "npmtgt_nodever="
-if not defined CONDA_NODE call :resolve_conda_npm
-if defined CONDA_NODE for /f "delims=" %%v in ('%ComSpec% /d /c ""!CONDA_NODE!" --version" 2^>nul') do set "npmtgt_nodever=%%v"
+if not defined NODE_BIN call :resolve_npm_toolchain
+if defined NODE_BIN for /f "delims=" %%v in ('%ComSpec% /d /c ""!NODE_BIN!" --version" 2^>nul') do set "npmtgt_nodever=%%v"
 call :get_npm_installable_version "!npmtgt_nodever!" npmtgt_val
 echo !npmtgt_val!| findstr /R /C:"^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" >nul 2>nul
 if errorlevel 1 set "npmtgt_val="
@@ -1354,7 +1338,7 @@ REM during a global npm install unless the package is allow-listed, and the
 REM install still exits 0 -- so the installer printed SUCCESS on a broken tool:
 REM opencode-ai kept a placeholder opencode binary. --allow-scripts=<name>
 REM restores the script. npm older than 11.17 does not know the flag, so it is
-REM passed only when the conda npm in use is 11.17 or newer; an unknown or
+REM passed only when the npm in use is 11.17 or newer; an unknown or
 REM unparseable npm version passes no flag.
 REM   arg 1 = package spec, e.g. opencode-ai, opencode-ai@latest, @ast-grep/cli
 REM   arg 2 = name of the variable that receives "--allow-scripts=<name>", or empty
@@ -1369,10 +1353,10 @@ if not defined npmas_spec exit /b 0
 if "!NPM_ALLOW_SCRIPTS_READY!"=="1" goto npm_allow_scripts_name
 set "NPM_ALLOW_SCRIPTS_READY=1"
 set "NPM_ALLOW_SCRIPTS=0"
-call :resolve_conda_npm
+call :resolve_npm_toolchain
 if errorlevel 1 goto npm_allow_scripts_name
 set "npmas_ver="
-for /f "delims=" %%v in ('"!CONDA_NPM!" --version 2^>nul') do if not "%%v"=="" set "npmas_ver=%%v"
+for /f "delims=" %%v in ('%ComSpec% /d /c ""!NPM_BIN!" --version" 2^>nul') do if not "%%v"=="" set "npmas_ver=%%v"
 if not defined npmas_ver goto npm_allow_scripts_name
 REM Same [version] comparison the MIN_NPM_VERSION checks use: -ge lets exactly
 REM 11.17.0 through, and the catch branch turns an unparsable version into no flag.
@@ -1470,11 +1454,11 @@ REM Check for npm-installed Claude Code (for migration)
 :check_npm_claude_code
 set "outvar=%~1"
 set "%outvar%=0"
-call :resolve_conda_npm 2>nul
+call :resolve_npm_toolchain 2>nul
 if errorlevel 1 exit /b 0
 REM Check if @anthropic-ai/claude-code is in npm list
 set "NPM_CLAUDE_CHECK="
-for /f "delims=" %%v in ('"!CONDA_NPM!" list -g @anthropic-ai/claude-code 2^>nul ^| findstr /C:"@anthropic-ai/claude-code"') do (
+for /f "delims=" %%v in ('%ComSpec% /d /c ""!NPM_BIN!" list -g @anthropic-ai/claude-code" 2^>nul ^| findstr /C:@anthropic-ai/claude-code') do (
     set "NPM_CLAUDE_CHECK=%%v"
 )
 if defined NPM_CLAUDE_CHECK (
@@ -1546,34 +1530,29 @@ REM INITIALIZATION
 REM ###############################################
 
 :initialize_tools
-REM Add npm as update-only tool when a conda environment is active
-set "HAS_NPM=0"
-if defined CONDA_PREFIX set "HAS_NPM=1"
-if defined CONDA_DEFAULT_ENV set "HAS_NPM=1"
-if "%HAS_NPM%"=="1" (
-    REM Shift all existing tools up by 1
-    REM Loop based on current TOOLS_COUNT to avoid hardcoded index drift
-    for /L %%i in (%TOOLS_COUNT%,-1,1) do (
-        set /a "new_idx=%%i+1"
-        call set "NAME_!new_idx!=%%NAME_%%i%%"
-        call set "MGR_!new_idx!=%%MGR_%%i%%"
-        call set "PKG_!new_idx!=%%PKG_%%i%%"
-        call set "DESC_!new_idx!=%%DESC_%%i%%"
-        call set "BIN_!new_idx!=%%BIN_%%i%%"
-        call set "VERARG_!new_idx!=%%VERARG_%%i%%"
-    )
-        REM Now increment TOOLS_COUNT after shifting
-        set /a TOOLS_COUNT+=1
-        REM Add npm as tool 1
-        REM Avoid parentheses in tool names; they can break parsing inside parenthesized blocks.
-        set "NAME_1=npm - Node Package Manager"
-        set "MGR_1=npm-self"
-        set "PKG_1=npm"
-        set "DESC_1=npm - Node Package Manager"
-        set "BIN_1=npm"
-        set "VERARG_1=--version"
-        set "UPDATE_ONLY_1=1"
-    )
+REM Always add npm as update-only tool #1
+REM Shift all existing tools up by 1
+REM Loop based on current TOOLS_COUNT to avoid hardcoded index drift
+for /L %%i in (%TOOLS_COUNT%,-1,1) do (
+    set /a "new_idx=%%i+1"
+    call set "NAME_!new_idx!=%%NAME_%%i%%"
+    call set "MGR_!new_idx!=%%MGR_%%i%%"
+    call set "PKG_!new_idx!=%%PKG_%%i%%"
+    call set "DESC_!new_idx!=%%DESC_%%i%%"
+    call set "BIN_!new_idx!=%%BIN_%%i%%"
+    call set "VERARG_!new_idx!=%%VERARG_%%i%%"
+)
+REM Now increment TOOLS_COUNT after shifting
+set /a TOOLS_COUNT+=1
+REM Add npm as tool 1
+REM Avoid parentheses in tool names; they can break parsing inside parenthesized blocks.
+set "NAME_1=npm - Node Package Manager"
+set "MGR_1=npm-self"
+set "PKG_1=npm"
+set "DESC_1=npm - Node Package Manager"
+set "BIN_1=npm"
+set "VERARG_1=--version"
+set "UPDATE_ONLY_1=1"
 
 call :dbg %BLUE%[STEP]%NC% prefetch_latest_versions
 if "%NO_PREFETCH%"=="1" (
@@ -1687,19 +1666,29 @@ if "%DEBUG%"=="1" (
 	    if defined bin (
 	        REM Prefer an executable the shell can actually run (where can return extensionless stubs first).
 	        set "BEST_SCORE=99"
+	        set "IS_NPM_MGR=0"
+	        if /I "!mgr!"=="npm" set "IS_NPM_MGR=1"
+	        if /I "!mgr!"=="npm-self" set "IS_NPM_MGR=1"
 	        for /f "delims=" %%p in ('where !bin! 2^>nul') do (
-	            set "cand=%%p"
-	            set "ext=%%~xp"
-	            set "score=90"
-	            if /I "%%~xp"==".exe" set "score=10"
-	            if /I "%%~xp"==".cmd" set "score=20"
-	            if /I "%%~xp"==".bat" set "score=30"
-	            if /I "%%~xp"==".com" set "score=40"
-	            if /I "%%~xp"==".ps1" set "score=50"
-	            if "%%~xp"=="" set "score=80"
-	            if !score! LSS !BEST_SCORE! (
-	                set "BEST_SCORE=!score!"
-	                set "BINPATH=%%p"
+	            set "SKIP_CAND=0"
+	            if "!IS_NPM_MGR!"=="1" (
+	                call :is_conda_path "%%p"
+	                if not errorlevel 1 set "SKIP_CAND=1"
+	            )
+	            if "!SKIP_CAND!"=="0" (
+	                set "cand=%%p"
+	                set "ext=%%~xp"
+	                set "score=90"
+	                if /I "%%~xp"==".exe" set "score=10"
+	                if /I "%%~xp"==".cmd" set "score=20"
+	                if /I "%%~xp"==".bat" set "score=30"
+	                if /I "%%~xp"==".com" set "score=40"
+	                if /I "%%~xp"==".ps1" set "score=50"
+	                if "%%~xp"=="" set "score=80"
+	                if !score! LSS !BEST_SCORE! (
+	                    set "BEST_SCORE=!score!"
+	                    set "BINPATH=%%p"
+	                )
 	            )
 	        )
 	        if defined BINPATH set "ONPATH=1"
@@ -1720,9 +1709,9 @@ if "%DEBUG%"=="1" (
         call :get_installed_native_version "!pkg!" INST
     )
 
-    REM Fall back to the CLI only when manager lookup failed and the tool is on PATH (skip uv shims)
+    REM Fall back to the CLI only when manager lookup failed and the tool is on PATH (skip uv/npm shims)
     if not defined INST (
-        if /I not "!mgr!"=="uv" if "!ONPATH!"=="1" (
+        if /I not "!mgr!"=="uv" if /I not "!mgr!"=="npm" if /I not "!mgr!"=="npm-self" if "!ONPATH!"=="1" (
             if defined BINPATH (
                 call :get_semver_from_command "!BINPATH!" "!verarg!" INST
             ) else (
@@ -2181,13 +2170,13 @@ for /L %%i in (1,1,%TOOLS_COUNT%) do (
                 set "missing_!missing_count!=uv (required for !name!^)"
             )
         ) else if "!mgr!"=="npm" (
-            call :resolve_conda_npm
+            call :resolve_npm_toolchain
             if errorlevel 1 (
                 set /a missing_count+=1
                 set "missing_!missing_count!=npm (required for !name!^)"
             )
         ) else if "!mgr!"=="addon" (
-            call :resolve_conda_npm
+            call :resolve_npm_toolchain
             if errorlevel 1 (
                 set /a missing_count+=1
                 set "missing_!missing_count!=npm (required for !name!^)"
@@ -2220,7 +2209,7 @@ if !missing_count! GTR 0 (
     echo.
     echo Install missing dependencies:
     echo   %CYAN%uv%NC%:   %YELLOW%https://github.com/astral-sh/uv#installing-uv%NC%
-    echo   %CYAN%npm%NC%:   %YELLOW%conda install -c conda-forge "nodejs>=%MIN_NODEJS_VERSION%" -y%NC%
+    echo   %CYAN%npm%NC%:   %YELLOW%winget install --id OpenJS.NodeJS.LTS -e --source winget%NC%
     exit /b 1
 )
 exit /b 0
@@ -2307,8 +2296,8 @@ set "remove_fail=0"
 
 :install_tool_npm_self
 		REM npm can only be updated, not installed from scratch
-		echo   Updating npm via conda npm...
-		call :resolve_conda_npm
+		echo   Updating npm...
+		call :resolve_npm_toolchain
 		if errorlevel 1 exit /b 1
 		REM Install the exact version the menu offered. Asking for the latest
 		REM tag instead lets npm resolve a release this node may not satisfy:
@@ -2317,9 +2306,14 @@ set "remove_fail=0"
 		call set "npmself_menu=%%LAT_%idx%%%"
 		call set "npmself_menu=%%npmself_menu%%"
 		call :npm_install_target "!npmself_menu!" npmself_target
-		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" install -g npm@!npmself_target!
-		call "!CONDA_NPM!" install -g npm@!npmself_target!
-		exit /b %errorlevel%
+		call :dbg   %BLUE%[DEBUG]%NC% run: "!NPM_BIN!" install -g npm@!npmself_target!
+		call "!NPM_BIN!" install -g npm@!npmself_target!
+		set "RC=%errorlevel%"
+		if "%RC%"=="0" (
+			call :resolve_npm_toolchain
+			set "NPM_ALLOW_SCRIPTS_READY=0"
+		)
+		exit /b %RC%
 
 :install_tool_uv
 	if /I "!inst!"=="Not Installed" goto install_tool_uv_install
@@ -2386,10 +2380,10 @@ set "remove_fail=0"
 		echo   %YELLOW%Detected npm-installed Claude Code ^(deprecated method^)%NC%
 		echo   %YELLOW%The npm installation method is deprecated. Migrating to native installer...%NC%
 		echo   Removing npm version...
-		call :resolve_conda_npm
+		call :resolve_npm_toolchain
 		if errorlevel 1 goto install_tool_claude_migrate_warn
-		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" uninstall -g "@anthropic-ai/claude-code"
-		call "!CONDA_NPM!" uninstall -g "@anthropic-ai/claude-code" >nul 2>nul
+		call :dbg   %BLUE%[DEBUG]%NC% run: "!NPM_BIN!" uninstall -g "@anthropic-ai/claude-code"
+		call "!NPM_BIN!" uninstall -g "@anthropic-ai/claude-code" >nul 2>nul
 		if errorlevel 1 goto install_tool_claude_migrate_warn
 		echo   %GREEN%npm version removed successfully%NC%
 		goto install_tool_claude_migrate_done
@@ -2503,9 +2497,6 @@ REM Without jq, moai-adk falls back to sed-based JSON editing which corrupts pre
 	)
 
 	REM Check if conda is available
-	if not defined CONDA_PREFIX (
-		call :resolve_conda_npm
-	)
 	where conda >nul 2>nul
 	if errorlevel 1 (
 		echo   %YELLOW%[WARNING]%NC% conda not found, cannot install jq
@@ -2554,11 +2545,11 @@ REM ast-grep provides AST-based code analysis for security and quality scans
 	)
 
 	REM Check for npm (required for installation)
-	if not defined CONDA_NPM call :resolve_conda_npm
-	if errorlevel 1 (
+	if not defined NPM_BIN call :resolve_npm_toolchain
+	if not defined NPM_BIN (
 		echo   %YELLOW%[WARNING]%NC% npm not found, cannot install ast-grep
 		echo   %YELLOW%[WARNING]%NC% Without ast-grep, MoAI-ADK security scanning will be disabled
-		echo   %YELLOW%Please install manually: npm install -g @ast-grep/cli%NC
+		echo   %YELLOW%Please install manually: npm install -g @ast-grep/cli%NC%
 		exit /b 0
 	)
 
@@ -2566,11 +2557,11 @@ REM ast-grep provides AST-based code analysis for security and quality scans
 	echo   %BLUE%[INFO]%NC% Installing ast-grep via npm...
 	echo   %BLUE%[INFO]%NC% ^(ast-grep is required for MoAI-ADK security scanning^)
 	call :npm_allow_scripts_flag "@ast-grep/cli" NPM_SCRIPTS_FLAG
-	call "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! @ast-grep/cli >nul 2>nul
+	call "!NPM_BIN!" install -g !NPM_SCRIPTS_FLAG! @ast-grep/cli >nul 2>nul
 	if errorlevel 1 (
 		echo   %YELLOW%[WARNING]%NC% Failed to install ast-grep via npm
 		echo   %YELLOW%[WARNING]%NC% Without ast-grep, MoAI-ADK security scanning will be disabled
-		echo   %YELLOW%Please install manually: npm install -g @ast-grep/cli%NC
+		echo   %YELLOW%Please install manually: npm install -g @ast-grep/cli%NC%
 		exit /b 0
 	)
 
@@ -2582,7 +2573,7 @@ REM ast-grep provides AST-based code analysis for security and quality scans
 		)
 	) else (
 		echo   %YELLOW%[WARNING]%NC% ast-grep installed but command not found in PATH
-		echo   %YELLOW%You may need to restart your terminal%NC
+		echo   %YELLOW%You may need to restart your terminal%NC%
 	)
 	exit /b 0
 
@@ -2842,43 +2833,42 @@ exit /b 0
 
 :install_tool_npm_install
 		echo   Installing via npm...
-		call :resolve_conda_npm
+		call :resolve_npm_toolchain
 		if errorlevel 1 exit /b 1
 		call :remove_legacy_opencode_ai
 		if errorlevel 1 exit /b 1
 		call :npm_allow_scripts_flag "!pkg!" NPM_SCRIPTS_FLAG
-		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!"
-		call "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!"
+		call :dbg   %BLUE%[DEBUG]%NC% run: "!NPM_BIN!" install -g !NPM_SCRIPTS_FLAG! "!pkg!"
+		call "!NPM_BIN!" install -g !NPM_SCRIPTS_FLAG! "!pkg!"
 		set "RC=%errorlevel%"
 		if not "%RC%"=="0" exit /b %RC%
 		exit /b 0
 
 :install_tool_npm_update
 		echo   Updating via npm...
-		call :resolve_conda_npm
+		call :resolve_npm_toolchain
 		if errorlevel 1 exit /b 1
 		call :remove_legacy_opencode_ai
 		if errorlevel 1 exit /b 1
 		call :npm_allow_scripts_flag "!pkg!@latest" NPM_SCRIPTS_FLAG
-		call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!@latest"
-		call "!CONDA_NPM!" install -g !NPM_SCRIPTS_FLAG! "!pkg!@latest"
+		call :dbg   %BLUE%[DEBUG]%NC% run: "!NPM_BIN!" install -g !NPM_SCRIPTS_FLAG! "!pkg!@latest"
+		call "!NPM_BIN!" install -g !NPM_SCRIPTS_FLAG! "!pkg!@latest"
 		set "RC=%errorlevel%"
 		if not "%RC%"=="0" exit /b %RC%
 		exit /b 0
 
 :remove_legacy_opencode_ai
 REM Called by :install_tool_npm_install / :install_tool_npm_update with pkg and
-REM CONDA_NPM set. @opencode/cli (OpenCode 2.x) replaces opencode-ai (1.x); both
+REM NPM_BIN set. @opencode/cli (OpenCode 2.x) replaces opencode-ai (1.x); both
 REM ship the opencode bin, so npm refuses to install one next to the other
 REM (EEXIST). The legacy package is uninstalled before every @opencode/cli
 REM install or update. For a package that is not installed that is a no-op
 REM that exits 0 (npm 10.9 through 12.2), so this needs no lookup: it does not
-REM depend on :get_installed_npm_version, which returns nothing while the
-REM conda npm is npm.cmd. Other packages are left alone. Exits 1 when the
-REM uninstall fails.
+REM depend on :get_installed_npm_version. Other packages are left alone. Exits 1
+REM when the uninstall fails.
 if /I not "!pkg!"=="@opencode/cli" exit /b 0
 echo   Removing any legacy OpenCode 1.x package ^(opencode-ai^)...
-call "!CONDA_NPM!" uninstall -g opencode-ai
+call "!NPM_BIN!" uninstall -g opencode-ai
 if errorlevel 1 (
 	echo   %RED%[ERROR]%NC% Failed to remove a legacy opencode-ai package, so @opencode/cli was not installed or updated: npm would refuse it while both ship the opencode bin. Remove it by hand: npm uninstall -g opencode-ai
 	exit /b 1
@@ -3071,10 +3061,10 @@ if /I "!mgr!"=="npm-self" (
     exit /b 0
 ) else (
 	    echo   Uninstalling via npm...
-	    call :resolve_conda_npm
+	    call :resolve_npm_toolchain
 	    if errorlevel 1 exit /b 1
-	    call :dbg   %BLUE%[DEBUG]%NC% run: "!CONDA_NPM!" uninstall -g "!pkg!"
-	    call "!CONDA_NPM!" uninstall -g "!pkg!"
+	    call :dbg   %BLUE%[DEBUG]%NC% run: "!NPM_BIN!" uninstall -g "!pkg!"
+	    call "!NPM_BIN!" uninstall -g "!pkg!"
 	    set "RC=%errorlevel%"
 	    REM Invalidate npm cache after uninstall so version refreshes on next run
 	    set "NPM_LIST_JSON_READY=0"
