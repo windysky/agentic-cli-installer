@@ -596,6 +596,117 @@ if defined rnt_head (
 if defined NODE_BIN if defined NPM_BIN exit /b 0
 exit /b 1
 
+:check_winget_available
+call :dbg %BLUE%[DEBUG]%NC% enter check_winget_available
+where winget >nul 2>nul
+set "CWA_RC=!errorlevel!"
+if not "!CWA_RC!"=="0" (
+    call :dbg %BLUE%[DEBUG]%NC% winget not found on PATH ^(rc=!CWA_RC!^)
+    exit /b 1
+)
+winget --version >nul 2>nul
+set "CWA_RC=!errorlevel!"
+if not "!CWA_RC!"=="0" (
+    call :dbg %BLUE%[DEBUG]%NC% winget --version failed ^(rc=!CWA_RC!^)
+    exit /b 1
+)
+exit /b 0
+
+:winget_extra_flags
+set "WG_EXTRA_FLAGS="
+if not "!AUTO_YES!"=="1" exit /b 0
+winget install --help 2>nul | findstr /C:"--disable-interactivity" >nul 2>nul
+if "!errorlevel!"=="0" set "WG_EXTRA_FLAGS=--disable-interactivity"
+exit /b 0
+
+:refresh_path_from_registry
+call :dbg %BLUE%[DEBUG]%NC% enter refresh_path_from_registry
+set "rp_new="
+for /f "delims=" %%P in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "$seen = @{}; $out = New-Object System.Collections.Generic.List[string]; foreach ($src in @([Environment]::GetEnvironmentVariable('Path','Machine'), [Environment]::GetEnvironmentVariable('Path','User'), $env:PATH)) { if (-not $src) { continue }; foreach ($raw in ($src -split ';')) { $p = $raw.Replace([char]34,'').Replace([char]13,'').Replace([char]10,'').Trim(); if (-not $p) { continue }; $k = $p.TrimEnd('\'); if (-not $k) { $k = $p }; if (-not $seen.ContainsKey($k)) { $seen[$k] = $true; $out.Add($p) } } }; Write-Output ($out -join ';')" 2^>nul') do (
+    if not defined rp_new set "rp_new=%%P"
+)
+if defined rp_new set "PATH=!rp_new!"
+if not defined rp_new call :dbg %BLUE%[DEBUG]%NC% refresh_path_from_registry returned empty output; keeping current PATH
+set "rp_head="
+if defined NPM_PREFIX if exist "!NPM_PREFIX!" set "rp_head=!NPM_PREFIX!"
+if defined NODE_DIR if exist "!NODE_DIR!" (
+    if defined rp_head (
+        if /I not "!NODE_DIR!"=="!NPM_PREFIX!" set "rp_head=!rp_head!;!NODE_DIR!"
+    ) else (
+        set "rp_head=!NODE_DIR!"
+    )
+)
+if not defined rp_head exit /b 0
+set "rp_p=|!PATH!;"
+for /f "delims=" %%H in ("|!rp_head!;") do if /I "!rp_p:%%H=!"=="!rp_p!" set "PATH=!rp_head!;!PATH!"
+exit /b 0
+
+:winget_install_nodejs
+call :dbg %BLUE%[DEBUG]%NC% enter winget_install_nodejs
+set "WG_MANUAL_SHOWN=0"
+call :check_winget_available
+if not "!errorlevel!"=="0" (
+    echo %YELLOW%[WARNING]%NC% winget is not available; cannot auto-install Node.js LTS.
+    echo Please install or upgrade Node.js LTS ^(%MIN_NODEJS_VERSION% or newer^) and re-run this installer:
+    echo   %CYAN%winget install --id OpenJS.NodeJS.LTS -e --source winget%NC%
+    echo   or download from %CYAN%https://nodejs.org/%NC%
+    set "WG_MANUAL_SHOWN=1"
+    exit /b 1
+)
+call :winget_extra_flags
+set "WG_OK=0"
+set "WG_RC="
+if defined NODE_VERSION (
+    echo %BLUE%[INFO]%NC% Upgrading Node.js LTS via winget...
+    echo %BLUE%[INFO]%NC% Note: Windows User Account Control ^(UAC^) may prompt for elevation.
+    winget upgrade --id OpenJS.NodeJS.LTS -e --source winget --accept-package-agreements --accept-source-agreements !WG_EXTRA_FLAGS!
+    set "WG_RC=!errorlevel!"
+    call :dbg %BLUE%[DEBUG]%NC% winget upgrade OpenJS.NodeJS.LTS rc=!WG_RC!
+    if "!WG_RC!"=="0" set "WG_OK=1"
+    if "!WG_RC!"=="-1978335189" set "WG_OK=1"
+    if "!WG_RC!"=="-1978335135" set "WG_OK=1"
+)
+if "!WG_OK!"=="0" (
+    if defined NODE_VERSION echo %BLUE%[INFO]%NC% Falling back to winget install for OpenJS.NodeJS.LTS...
+    if not defined NODE_VERSION (
+        echo %BLUE%[INFO]%NC% Installing Node.js LTS via winget...
+        echo %BLUE%[INFO]%NC% Note: Windows User Account Control ^(UAC^) may prompt for elevation.
+    )
+    winget install --id OpenJS.NodeJS.LTS -e --source winget --accept-package-agreements --accept-source-agreements !WG_EXTRA_FLAGS!
+    set "WG_RC=!errorlevel!"
+    call :dbg %BLUE%[DEBUG]%NC% winget install OpenJS.NodeJS.LTS rc=!WG_RC!
+    if "!WG_RC!"=="0" set "WG_OK=1"
+    if "!WG_RC!"=="-1978335189" set "WG_OK=1"
+    if "!WG_RC!"=="-1978335135" set "WG_OK=1"
+)
+if not "!WG_OK!"=="1" (
+    echo %RED%[ERROR]%NC% winget failed to install Node.js LTS ^(exit code !WG_RC!^).
+    exit /b 1
+)
+call :refresh_path_from_registry
+call :resolve_npm_toolchain
+set "NODE_VERSION="
+if defined NODE_BIN (
+    for /f "delims=" %%v in ('%ComSpec% /d /c ""!NODE_BIN!" --version" 2^>nul') do (
+        if not "%%v"=="" set "NODE_VERSION=%%v"
+    )
+)
+if defined NODE_VERSION (
+    if /I "!NODE_VERSION:~0,1!"=="v" set "NODE_VERSION=!NODE_VERSION:~1!"
+)
+if not defined NODE_VERSION (
+    echo %RED%[ERROR]%NC% Node.js installation finished, but node.exe was not found on PATH.
+    exit /b 1
+)
+set "AGENTIC_NODE_VER=!NODE_VERSION!"
+powershell -NoProfile -Command "try { if ([version]$env:AGENTIC_NODE_VER -ge [version]'%MIN_NODEJS_VERSION%') { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>nul
+if not "!errorlevel!"=="0" (
+    echo %RED%[ERROR]%NC% Node.js !NODE_VERSION! is still below required %MIN_NODEJS_VERSION% after winget install.
+    exit /b 1
+)
+echo %GREEN%[SUCCESS]%NC% Node.js !NODE_VERSION! installed via winget.
+exit /b 0
+
 :ensure_npm_prerequisite
 call :dbg %BLUE%[DEBUG]%NC% enter ensure_npm_prerequisite
 set "has_npm_tool=0"
@@ -629,14 +740,25 @@ if not defined NODE_VERSION (
 )
 if "!NEED_NODE_UPDATE!"=="1" (
     if defined NODE_VERSION (
-        echo %RED%[ERROR]%NC% Node.js !NODE_VERSION! is below required %MIN_NODEJS_VERSION%.
+        echo %YELLOW%[WARNING]%NC% Node.js !NODE_VERSION! is below required %MIN_NODEJS_VERSION%. Attempting to upgrade via winget...
     ) else (
-        echo %RED%[ERROR]%NC% Node.js ^>= %MIN_NODEJS_VERSION% not found.
+        echo %YELLOW%[WARNING]%NC% Node.js ^>= %MIN_NODEJS_VERSION% not found. Attempting to install Node.js LTS via winget...
     )
-    echo Please install or upgrade Node.js LTS ^(%MIN_NODEJS_VERSION% or newer^) and re-run this installer:
-    echo   %CYAN%winget install --id OpenJS.NodeJS.LTS -e --source winget%NC%
-    echo   or download from %CYAN%https://nodejs.org/%NC%
-    exit /b 1
+    set "WG_MANUAL_SHOWN=0"
+    call :winget_install_nodejs
+    if not "!errorlevel!"=="0" (
+        if not "!WG_MANUAL_SHOWN!"=="1" (
+            if defined NODE_VERSION (
+                echo %RED%[ERROR]%NC% Node.js !NODE_VERSION! is below required %MIN_NODEJS_VERSION%.
+            ) else (
+                echo %RED%[ERROR]%NC% Node.js ^>= %MIN_NODEJS_VERSION% not found.
+            )
+            echo Please install or upgrade Node.js LTS ^(%MIN_NODEJS_VERSION% or newer^) and re-run this installer:
+            echo   %CYAN%winget install --id OpenJS.NodeJS.LTS -e --source winget%NC%
+            echo   or download from %CYAN%https://nodejs.org/%NC%
+        )
+        exit /b 1
+    )
 )
 echo %BLUE%[INFO]%NC% Node.js ready ^(!NODE_VERSION!^)
 
@@ -2484,47 +2606,84 @@ exit /b %errorlevel%
 REM Install or verify jq (required for moai-adk to safely edit settings.json)
 REM Without jq, moai-adk falls back to sed-based JSON editing which corrupts pretty-printed JSON
 :install_jq
+	call :dbg %BLUE%[DEBUG]%NC% enter install_jq
 	echo.
 	echo %CYAN%[MOAI DEPENDENCY]%NC% Checking jq ^(JSON processor^)...
 
+	REM Pre-probe WinGet Links directory if jq is not already on PATH
+	where jq >nul 2>nul
+	if not "!errorlevel!"=="0" (
+		if defined LOCALAPPDATA if exist "!LOCALAPPDATA!\Microsoft\WinGet\Links\jq.exe" (
+			set "PATH=!LOCALAPPDATA!\Microsoft\WinGet\Links;!PATH!"
+		)
+	)
+
 	REM Check if jq is already installed
 	where jq >nul 2>nul
-	if not errorlevel 1 (
+	if "!errorlevel!"=="0" (
+		set "JQ_VER="
 		for /f "delims=" %%v in ('jq --version 2^>nul') do (
-			if not "%%v"=="" echo   %GREEN%[OK]%NC% jq already installed ^(%%v^)
+			if not defined JQ_VER set "JQ_VER=%%v"
+		)
+		if defined JQ_VER (
+			echo   %GREEN%[OK]%NC% jq already installed ^(!JQ_VER!^)
+		) else (
+			echo   %GREEN%[OK]%NC% jq already installed
 		)
 		exit /b 0
 	)
 
-	REM Check if conda is available
-	where conda >nul 2>nul
-	if errorlevel 1 (
-		echo   %YELLOW%[WARNING]%NC% conda not found, cannot install jq
+	REM Check if winget is available
+	call :check_winget_available
+	if not "!errorlevel!"=="0" (
+		echo   %YELLOW%[WARNING]%NC% winget not found, cannot install jq
 		echo   %YELLOW%[WARNING]%NC% Without jq, moai-adk may corrupt %%USERPROFILE%%\.claude\settings.json
-		echo   %YELLOW%Please install manually: conda install -c conda-forge jq%NC%
+		echo   %YELLOW%Please install manually: winget install --id jqlang.jq -e --source winget%NC%
 		exit /b 0
 	)
 
-	REM Install jq via conda-forge
-	echo   %BLUE%[INFO]%NC% Installing jq via conda-forge...
+	REM Install jq via winget
+	call :winget_extra_flags
+	echo   %BLUE%[INFO]%NC% Installing jq via winget...
 	echo   %BLUE%[INFO]%NC% ^(jq is required to safely edit Claude Code settings.json^)
-	call conda install -y -c conda-forge jq >nul 2>nul
-	if errorlevel 1 (
-		echo   %YELLOW%[WARNING]%NC% Failed to install jq via conda
+	winget install --id jqlang.jq -e --source winget --accept-package-agreements --accept-source-agreements !WG_EXTRA_FLAGS! >nul 2>nul
+	set "WG_RC=!errorlevel!"
+	call :dbg %BLUE%[DEBUG]%NC% winget install jqlang.jq rc=!WG_RC!
+	set "WG_OK=0"
+	if "!WG_RC!"=="0" set "WG_OK=1"
+	if "!WG_RC!"=="-1978335189" set "WG_OK=1"
+	if "!WG_RC!"=="-1978335135" set "WG_OK=1"
+	if not "!WG_OK!"=="1" (
+		echo   %YELLOW%[WARNING]%NC% Failed to install jq via winget ^(exit code !WG_RC!^)
 		echo   %YELLOW%[WARNING]%NC% Without jq, moai-adk may corrupt %%USERPROFILE%%\.claude\settings.json
-		echo   %YELLOW%Please install manually: conda install -c conda-forge jq%NC%
+		echo   %YELLOW%Please install manually: winget install --id jqlang.jq -e --source winget%NC%
 		exit /b 0
+	)
+
+	REM Refresh PATH and re-probe known location
+	call :refresh_path_from_registry
+	where jq >nul 2>nul
+	if not "!errorlevel!"=="0" (
+		if defined LOCALAPPDATA if exist "!LOCALAPPDATA!\Microsoft\WinGet\Links\jq.exe" (
+			set "PATH=!LOCALAPPDATA!\Microsoft\WinGet\Links;!PATH!"
+		)
 	)
 
 	REM Verify installation
 	where jq >nul 2>nul
-	if not errorlevel 1 (
+	if "!errorlevel!"=="0" (
+		set "JQ_VER="
 		for /f "delims=" %%v in ('jq --version 2^>nul') do (
-			echo   %GREEN%[SUCCESS]%NC% jq installed ^(%%v^)
+			if not defined JQ_VER set "JQ_VER=%%v"
+		)
+		if defined JQ_VER (
+			echo   %GREEN%[SUCCESS]%NC% jq installed ^(!JQ_VER!^)
+		) else (
+			echo   %GREEN%[SUCCESS]%NC% jq installed
 		)
 	) else (
 		echo   %YELLOW%[WARNING]%NC% jq installed but command not found in PATH
-		echo   %YELLOW%You may need to restart your terminal or activate conda environment%NC%
+		echo   %YELLOW%You may need to restart your terminal%NC%
 	)
 	exit /b 0
 
@@ -2579,44 +2738,81 @@ REM ast-grep provides AST-based code analysis for security and quality scans
 
 REM Install or verify GitHub CLI (required for moai-adk GitHub integration)
 :install_gh_cli
+	call :dbg %BLUE%[DEBUG]%NC% enter install_gh_cli
 	echo.
 	echo %CYAN%[MOAI DEPENDENCY]%NC% Checking GitHub CLI...
 
-	REM Check if gh is already installed
+	REM Pre-probe standard GitHub CLI install directory if gh is not already on PATH
 	where gh >nul 2>nul
-	if not errorlevel 1 (
-		for /f "delims=" %%v in ('gh --version 2^>nul') do (
-			echo   %GREEN%[OK]%NC% GitHub CLI already installed ^(%%v^)
-			exit /b 0
+	if not "!errorlevel!"=="0" (
+		if defined ProgramFiles if exist "!ProgramFiles!\GitHub CLI\gh.exe" (
+			set "PATH=!ProgramFiles!\GitHub CLI;!PATH!"
 		)
 	)
 
-	REM Check if conda is available
-	where conda >nul 2>nul
-	if errorlevel 1 (
-		echo   %YELLOW%[WARNING]%NC% conda not found, cannot install GitHub CLI
-		echo   %YELLOW%Please install manually: conda install -c conda-forge gh%NC%
+	REM Check if gh is already installed
+	where gh >nul 2>nul
+	if "!errorlevel!"=="0" (
+		set "GH_VER="
+		for /f "delims=" %%v in ('gh --version 2^>nul') do (
+			if not defined GH_VER set "GH_VER=%%v"
+		)
+		if defined GH_VER (
+			echo   %GREEN%[OK]%NC% GitHub CLI already installed ^(!GH_VER!^)
+		) else (
+			echo   %GREEN%[OK]%NC% GitHub CLI already installed
+		)
 		exit /b 0
 	)
 
-	REM Install gh via conda-forge
-	echo   %BLUE%[INFO]%NC% Installing GitHub CLI via conda-forge...
-	call conda install -y -c conda-forge gh >nul 2>nul
-	if errorlevel 1 (
-		echo   %YELLOW%[WARNING]%NC% Failed to install GitHub CLI via conda
-		echo   %YELLOW%Please install manually: conda install -c conda-forge gh%NC%
+	REM Check if winget is available
+	call :check_winget_available
+	if not "!errorlevel!"=="0" (
+		echo   %YELLOW%[WARNING]%NC% winget not found, cannot install GitHub CLI
+		echo   %YELLOW%Please install manually: winget install --id GitHub.cli -e --source winget%NC%
 		exit /b 0
+	)
+
+	REM Install gh via winget
+	call :winget_extra_flags
+	echo   %BLUE%[INFO]%NC% Installing GitHub CLI via winget...
+	winget install --id GitHub.cli -e --source winget --accept-package-agreements --accept-source-agreements !WG_EXTRA_FLAGS! >nul 2>nul
+	set "WG_RC=!errorlevel!"
+	call :dbg %BLUE%[DEBUG]%NC% winget install GitHub.cli rc=!WG_RC!
+	set "WG_OK=0"
+	if "!WG_RC!"=="0" set "WG_OK=1"
+	if "!WG_RC!"=="-1978335189" set "WG_OK=1"
+	if "!WG_RC!"=="-1978335135" set "WG_OK=1"
+	if not "!WG_OK!"=="1" (
+		echo   %YELLOW%[WARNING]%NC% Failed to install GitHub CLI via winget ^(exit code !WG_RC!^)
+		echo   %YELLOW%Please install manually: winget install --id GitHub.cli -e --source winget%NC%
+		exit /b 0
+	)
+
+	REM Refresh PATH and re-probe known location
+	call :refresh_path_from_registry
+	where gh >nul 2>nul
+	if not "!errorlevel!"=="0" (
+		if defined ProgramFiles if exist "!ProgramFiles!\GitHub CLI\gh.exe" (
+			set "PATH=!ProgramFiles!\GitHub CLI;!PATH!"
+		)
 	)
 
 	REM Verify installation
 	where gh >nul 2>nul
-	if not errorlevel 1 (
+	if "!errorlevel!"=="0" (
+		set "GH_VER="
 		for /f "delims=" %%v in ('gh --version 2^>nul') do (
-			echo   %GREEN%[SUCCESS]%NC% GitHub CLI installed ^(%%v^)
+			if not defined GH_VER set "GH_VER=%%v"
+		)
+		if defined GH_VER (
+			echo   %GREEN%[SUCCESS]%NC% GitHub CLI installed ^(!GH_VER!^)
+		) else (
+			echo   %GREEN%[SUCCESS]%NC% GitHub CLI installed
 		)
 	) else (
 		echo   %YELLOW%[WARNING]%NC% GitHub CLI installed but command not found in PATH
-		echo   %YELLOW%You may need to restart your terminal or activate conda environment%NC%
+		echo   %YELLOW%You may need to restart your terminal%NC%
 	)
 	exit /b 0
 
