@@ -252,7 +252,7 @@ if "%DEBUG%"=="1" call :debug_env
 
 call :dbg %BLUE%[STEP]%NC% resolve_npm_toolchain
 call :resolve_npm_toolchain
-if defined NODE_BIN if defined NPM_BIN (
+if not errorlevel 1 (
     echo %BLUE%[INFO]%NC% Node.js/npm toolchain: %CYAN%!NODE_BIN!%NC% ^(%CYAN%!NPM_BIN!%NC%^)
 ) else (
     echo %YELLOW%[WARNING]%NC% Node.js/npm not found yet; npm-managed tools will require Node.js ^>= %MIN_NODEJS_VERSION%.
@@ -349,10 +349,10 @@ set "RC=%errorlevel%"
 if "%RC%"=="0" (
     call :dbg %BLUE%[STEP]%NC% ensure_npm_prerequisite
     call :ensure_npm_prerequisite
-    set "RC=%errorlevel%"
-    if not "%RC%"=="0" (
-        call :die "ensure_npm_prerequisite" "%RC%"
-        exit /b %RC%
+    set "RC=!errorlevel!"
+    if not "!RC!"=="0" (
+        call :die "ensure_npm_prerequisite" "!RC!"
+        exit /b !RC!
     )
 )
 
@@ -361,10 +361,10 @@ set "RC=%errorlevel%"
 if "%RC%"=="0" (
     call :dbg %BLUE%[STEP]%NC% ensure_uv_prerequisite
     call :ensure_uv_prerequisite
-    set "RC=%errorlevel%"
-    if not "%RC%"=="0" (
-        call :die "ensure_uv_prerequisite" "%RC%"
-        exit /b %RC%
+    set "RC=!errorlevel!"
+    if not "!RC!"=="0" (
+        call :die "ensure_uv_prerequisite" "!RC!"
+        exit /b !RC!
     )
 )
 
@@ -550,6 +550,8 @@ if not defined NODE_BIN if defined ProgramFiles if exist "!ProgramFiles!\nodejs\
 if not defined NODE_BIN if defined NVM_SYMLINK if exist "!NVM_SYMLINK!\node.exe" set "NODE_BIN=!NVM_SYMLINK!\node.exe"
 if not defined NODE_BIN if defined LOCALAPPDATA if exist "!LOCALAPPDATA!\Programs\nodejs\node.exe" set "NODE_BIN=!LOCALAPPDATA!\Programs\nodejs\node.exe"
 
+if not defined NODE_BIN exit /b 1
+
 if defined NODE_BIN (
     for %%D in ("!NODE_BIN!") do set "NODE_DIR=%%~dpD"
     if "!NODE_DIR:~-1!"=="\" set "NODE_DIR=!NODE_DIR:~0,-1!"
@@ -669,8 +671,6 @@ if defined NODE_VERSION (
     set "WG_RC=!errorlevel!"
     call :dbg %BLUE%[DEBUG]%NC% winget upgrade OpenJS.NodeJS.LTS rc=!WG_RC!
     if "!WG_RC!"=="0" set "WG_OK=1"
-    if "!WG_RC!"=="-1978335189" set "WG_OK=1"
-    if "!WG_RC!"=="-1978335135" set "WG_OK=1"
 )
 if "!WG_OK!"=="0" (
     if defined NODE_VERSION echo %BLUE%[INFO]%NC% Falling back to winget install for OpenJS.NodeJS.LTS...
@@ -689,6 +689,10 @@ if not "!WG_OK!"=="1" (
     echo %RED%[ERROR]%NC% winget failed to install Node.js LTS ^(exit code !WG_RC!^).
     exit /b 1
 )
+set "NODE_BIN="
+set "NODE_DIR="
+set "NPM_BIN="
+set "NPM_PREFIX="
 call :refresh_path_from_registry
 call :resolve_npm_toolchain
 set "NODE_VERSION="
@@ -1002,12 +1006,14 @@ if not exist "%sig_path%" exit /b 0
 
 set "SIG_STATUS="
 set "SIG_SUBJECT="
-for /f "delims=" %%s in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($p); $ErrorActionPreference='SilentlyContinue'; $sig = Get-AuthenticodeSignature -LiteralPath $p; if ($sig) { $sig.Status } }" "%sig_path%" 2^>nul') do (
+set "AGENTIC_SIG_PATH=%sig_path%"
+for /f "delims=" %%s in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='SilentlyContinue'; $p = $env:AGENTIC_SIG_PATH; if ($p -and (Test-Path -LiteralPath $p)) { $sig = Get-AuthenticodeSignature -LiteralPath $p; if ($sig) { $sig.Status } }" 2^>nul') do (
     if not "%%s"=="" if not defined SIG_STATUS set "SIG_STATUS=%%s"
 )
-for /f "delims=" %%s in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($p); $ErrorActionPreference='SilentlyContinue'; $sig = Get-AuthenticodeSignature -LiteralPath $p; if ($sig -and $sig.SignerCertificate) { $sig.SignerCertificate.Subject } }" "%sig_path%" 2^>nul') do (
+for /f "delims=" %%s in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='SilentlyContinue'; $p = $env:AGENTIC_SIG_PATH; if ($p -and (Test-Path -LiteralPath $p)) { $sig = Get-AuthenticodeSignature -LiteralPath $p; if ($sig -and $sig.SignerCertificate) { $sig.SignerCertificate.Subject } }" 2^>nul') do (
     if not "%%s"=="" if not defined SIG_SUBJECT set "SIG_SUBJECT=%%s"
 )
+set "AGENTIC_SIG_PATH="
 
 REM Gate: HashMismatch (binary modified after signing = tampering) blocks the
 REM install (exit /b 1). Valid passes. Other non-Valid statuses (NotSigned,
@@ -1218,18 +1224,24 @@ if "%NPM_LIST_JSON_READY%"=="0" (
     set "NPM_LIST_JSON_READY=1"
 )
 
-REM SAFE: Use PowerShell with parameters instead of variable interpolation
+REM SAFE: Use environment variables instead of argument interpolation so paths with spaces work
 REM Also validate JSON file size before processing (max 10MB)
 set "MAX_JSON_SIZE=10485760"
-for /f "delims=" %%f in ('powershell -NoProfile -Command "if (Test-Path '!NPM_LIST_JSON_CACHE!') { (Get-Item '!NPM_LIST_JSON_CACHE!').Length }" 2^>nul') do set "json_size=%%f"
+set "AGENTIC_NPM_JSON=!NPM_LIST_JSON_CACHE!"
+set "AGENTIC_NPM_PKG=!pkg!"
+for /f "delims=" %%f in ('powershell -NoProfile -Command "if ($env:AGENTIC_NPM_JSON -and (Test-Path -LiteralPath $env:AGENTIC_NPM_JSON)) { (Get-Item -LiteralPath $env:AGENTIC_NPM_JSON).Length }" 2^>nul') do set "json_size=%%f"
 if defined json_size if !json_size! GTR %MAX_JSON_SIZE% (
     call :dbg %YELLOW%[WARNING]%NC% npm list JSON too large: !json_size! bytes; skipping
+    set "AGENTIC_NPM_JSON="
+    set "AGENTIC_NPM_PKG="
     exit /b 0
 )
 
-for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($jsonPath, $pkg); $ErrorActionPreference='SilentlyContinue'; if (Test-Path $jsonPath) { $jsonText = Get-Content -Raw $jsonPath; if ($jsonText) { $json = ConvertFrom-Json -InputObject $jsonText; if ($json -and $json.dependencies) { $dep = $json.dependencies.$pkg; if ($dep -and $dep.version) { Write-Output $dep.version } } } } }" "!NPM_LIST_JSON_CACHE!" "!pkg!" 2^>nul') do (
+for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='SilentlyContinue'; $jsonPath = $env:AGENTIC_NPM_JSON; $pkg = $env:AGENTIC_NPM_PKG; if ($jsonPath -and $pkg -and (Test-Path -LiteralPath $jsonPath)) { $jsonText = Get-Content -LiteralPath $jsonPath -Raw; if ($jsonText) { $json = ConvertFrom-Json -InputObject $jsonText; if ($json -and $json.dependencies) { $dep = $json.dependencies.$pkg; if ($dep -and $dep.version) { Write-Output $dep.version } } } }" 2^>nul') do (
     if not "%%v"=="" set "%outvar%=%%v"
 )
+set "AGENTIC_NPM_JSON="
+set "AGENTIC_NPM_PKG="
 exit /b 0
 
 REM ###############################################
@@ -1250,9 +1262,11 @@ call :find_opencode_config
 if not defined OPENCODE_CONFIG exit /b 0
 
 REM Try PowerShell first for proper JSON parsing
-for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($p); try { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; $arr = $j.plugin; if ($arr) { foreach($x in $arr) { if ($x -like 'oh-my-opencode*' -or $x -like 'oh-my-openagent*') { Write-Output $x; break } } } } catch { } }" "%OPENCODE_CONFIG%" 2^>nul') do (
+set "AGENTIC_OC_CONFIG=%OPENCODE_CONFIG%"
+for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $p = $env:AGENTIC_OC_CONFIG; if ($p -and (Test-Path -LiteralPath $p)) { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; $arr = $j.plugin; if ($arr) { foreach($x in $arr) { if ($x -like 'oh-my-opencode*' -or $x -like 'oh-my-openagent*') { Write-Output $x; break } } } } } catch { }" 2^>nul') do (
     if not "%%v"=="" if not defined %outvar% set "%outvar%=%%v"
 )
+set "AGENTIC_OC_CONFIG="
 
 REM Fallback: Use findstr for simple text search if PowerShell failed
 if not defined %outvar% (
@@ -1275,9 +1289,11 @@ if not defined PLUGIN_SPEC exit /b 0
 
 REM If the plugin spec includes an explicit version (oh-my-opencode@x.y.z), prefer that.
 set "PLUGIN_VER="
-for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($s); if ($s -match '^(?:oh-my-opencode|oh-my-openagent)@(.+)$') { $Matches[1] } }" "%PLUGIN_SPEC%" 2^>nul') do (
+set "AGENTIC_PLUGIN_SPEC=%PLUGIN_SPEC%"
+for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = $env:AGENTIC_PLUGIN_SPEC; if ($s -match '^(?:oh-my-opencode|oh-my-openagent)@(.+)$') { $Matches[1] }" 2^>nul') do (
     if not "%%v"=="" if not defined PLUGIN_VER set "PLUGIN_VER=%%v"
 )
+set "AGENTIC_PLUGIN_SPEC="
 if defined PLUGIN_VER (
     set "PINNED_VER=%PLUGIN_VER%"
 )
@@ -1297,14 +1313,20 @@ if not defined %outvar% (
         set "CACHE_PKG_JSON=%CACHE_ROOT%\package.json"
         set "CACHE_MOD_PKG=%CACHE_ROOT%\node_modules\oh-my-opencode\package.json"
         if exist "!CACHE_PKG_JSON!" (
-            for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "param($p,$pkg); $ErrorActionPreference='SilentlyContinue'; if (Test-Path $p) { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; if ($j -and $j.dependencies) { $dep = $j.dependencies.$pkg; if ($dep) { $dep } } }" -p "!CACHE_PKG_JSON!" -pkg "oh-my-opencode" 2^>nul') do (
+            set "AGENTIC_ADDON_JSON=!CACHE_PKG_JSON!"
+            set "AGENTIC_ADDON_PKG=oh-my-opencode"
+            for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='SilentlyContinue'; $p = $env:AGENTIC_ADDON_JSON; $pkg = $env:AGENTIC_ADDON_PKG; if ($p -and $pkg -and (Test-Path -LiteralPath $p)) { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; if ($j -and $j.dependencies) { $dep = $j.dependencies.$pkg; if ($dep) { $dep } } }" 2^>nul') do (
                 if not "%%v"=="" if not defined %outvar% set "%outvar%=%%v"
             )
+            set "AGENTIC_ADDON_JSON="
+            set "AGENTIC_ADDON_PKG="
         )
         if not defined %outvar% if exist "!CACHE_MOD_PKG!" (
-            for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "& { param($p); $ErrorActionPreference='SilentlyContinue'; if (Test-Path $p) { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; if ($j -and $j.version) { $j.version } } }" "!CACHE_MOD_PKG!" 2^>nul') do (
+            set "AGENTIC_ADDON_JSON=!CACHE_MOD_PKG!"
+            for /f "delims=" %%v in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='SilentlyContinue'; $p = $env:AGENTIC_ADDON_JSON; if ($p -and (Test-Path -LiteralPath $p)) { $j = Get-Content -LiteralPath $p -Raw | ConvertFrom-Json; if ($j -and $j.version) { $j.version } }" 2^>nul') do (
                 if not "%%v"=="" if not defined %outvar% set "%outvar%=%%v"
             )
+            set "AGENTIC_ADDON_JSON="
         )
     )
 )
@@ -2710,8 +2732,8 @@ REM ast-grep provides AST-based code analysis for security and quality scans
 	)
 
 	REM Check for npm (required for installation)
-	if not defined NPM_BIN call :resolve_npm_toolchain
-	if not defined NPM_BIN (
+	call :resolve_npm_toolchain
+	if errorlevel 1 (
 		echo   %YELLOW%[WARNING]%NC% npm not found, cannot install ast-grep
 		echo   %YELLOW%[WARNING]%NC% Without ast-grep, MoAI-ADK security scanning will be disabled
 		echo   %YELLOW%Please install manually: npm install -g @ast-grep/cli%NC%
@@ -3193,12 +3215,12 @@ if /I "!mgr!"=="npm-self" (
     echo   Uninstalling via uv...
     call :dbg   %BLUE%[DEBUG]%NC% run: uv tool uninstall "!pkg!"
     call uv tool uninstall "!pkg!"
-    exit /b %errorlevel%
+    exit /b !errorlevel!
 	) else if /I "!mgr!"=="addon" (
 	    echo   Removing addon...
 	    if /I "!pkg!"=="oh-my-opencode" (
 	        call :remove_oh_my_opencode
-	        exit /b %errorlevel%
+	        exit /b !errorlevel!
 	    )
 	    echo %RED%[ERROR]%NC% Unknown addon: !pkg!
 	    exit /b 1
@@ -3256,7 +3278,7 @@ if /I "!mgr!"=="npm-self" (
         call :dbg   %BLUE%[DEBUG]%NC% remove: %LOCALAPPDATA%\agy\bin\agy.exe
         if exist "%LOCALAPPDATA%\agy\bin\agy.exe" del "%LOCALAPPDATA%\agy\bin\agy.exe" >nul 2>nul
         if exist "%LOCALAPPDATA%\agy\bin\agy.exe" (
-            echo %RED%[ERROR]%NC% Failed to remove Antigravity CLI binary (agy.exe)
+            echo %RED%[ERROR]%NC% Failed to remove Antigravity CLI binary ^(agy.exe^)
             exit /b 1
         )
     )
@@ -3267,11 +3289,11 @@ if /I "!mgr!"=="npm-self" (
 	    if errorlevel 1 exit /b 1
 	    call :dbg   %BLUE%[DEBUG]%NC% run: "!NPM_BIN!" uninstall -g "!pkg!"
 	    call "!NPM_BIN!" uninstall -g "!pkg!"
-	    set "RC=%errorlevel%"
+	    set "RC=!errorlevel!"
 	    REM Invalidate npm cache after uninstall so version refreshes on next run
 	    set "NPM_LIST_JSON_READY=0"
 	    set "NPM_LIST_JSON_CACHE="
-	    exit /b %RC%
+	    exit /b !RC!
 )
 
 :remove_oh_my_opencode
