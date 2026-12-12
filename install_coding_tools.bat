@@ -3,11 +3,11 @@ setlocal EnableDelayedExpansion
 set "SCRIPT_DIR=%~dp0"
 
 REM ###############################################
-REM Agentic Coders Installer v1.18.0
+REM Agentic Coders Installer v1.19.0
 REM Interactive installer for AI coding CLI tools
 REM Windows version (run in PowerShell or CMD)
 REM
-REM Recent improvements (v1.7.13-v1.18.0):
+REM Recent improvements (v1.7.13-v1.19.0):
 REM - v1.12.0: Replace retired Gemini CLI with Antigravity CLI (native agy installer);
 REM            purge Gemini CLI entry + oh-my-opencode --gemini auto-detect + static --gemini=no
 REM            (--gemini=no is the documented default; omitting it is safe and Gemini CLI is retired.
@@ -84,6 +84,13 @@ REM   The oh-my-opencode addon row leaves the tool list: under OpenCode 2.x the 
 REM   registers but adds nothing, and its own uninstall command no longer removes it (it
 REM   cleans Codex state only), so the remove action could not work. Remove an existing
 REM   install by hand: drop its entry from opencode.json, then npm uninstall -g oh-my-opencode.
+REM - v1.19.0: MoAI-ADK v4 (Rust edition). The installer is fetched from
+REM   https://adk.mo.ai.kr/install.ps1 (the old raw.githubusercontent.com .../main/install.ps1
+REM   answers 404); release tags are now moai-adk-v<version> and the prefix is stripped.
+REM   The v4 link folder %USERPROFILE%\.moai\path is probed when moai is not on PATH. The
+REM   "older copy shadows the new one" prompt now renames the old moai.exe aside
+REM   (.v3-backup-<stamp>) instead of deleting it. Upstream marks its Windows installer
+REM   "not verified"; a warning says so. v3 projects move with `moai update` in the folder.
 REM - v1.18.0: Windows installer is now conda-free (runs from PowerShell 5.1 or CMD). Node/npm
 REM   are resolved from user/system installs while ignoring conda paths; Node.js LTS
 REM   (OpenJS.NodeJS.LTS) is auto-installed/upgraded via winget when missing or below the minimum
@@ -152,7 +159,9 @@ set "MIN_NPM_VERSION=10.0.0"
 set "STATE_DIR=%USERPROFILE%\.local\share\agentic-cli-installer"
 set "MOAI_STATE_FILE=%STATE_DIR%\moai-adk.path"
 set "CLAUDE_INSTALL_URL=https://claude.ai/install.cmd"
-set "MOAI_INSTALL_URL=https://raw.githubusercontent.com/modu-ai/moai-adk/main/install.ps1"
+REM MoAI-ADK v4 (Rust edition) bootstrapper. The old raw.githubusercontent.com .../main/install.ps1
+REM address is gone (404); the project serves its installer from its own site.
+set "MOAI_INSTALL_URL=https://adk.mo.ai.kr/install.ps1"
 set "ANTIGRAVITY_INSTALL_URL=https://antigravity.google/cli/install.cmd"
 REM MoAI-ADK bootstrapper is fetched over TLS from GitHub; the MoAI-ADK installer
 REM itself verifies the SHA-256 of the downloaded binary tarball against a hash in
@@ -950,6 +959,9 @@ if not defined MOAI_BIN_PATH if defined MOAI_INSTALL_DIR (
     if exist "%MOAI_INSTALL_DIR%\moai.exe" set "MOAI_BIN_PATH=%MOAI_INSTALL_DIR%\moai.exe"
 )
 if not defined MOAI_BIN_PATH (
+    if exist "%USERPROFILE%\.moai\path\moai.exe" set "MOAI_BIN_PATH=%USERPROFILE%\.moai\path\moai.exe"
+)
+if not defined MOAI_BIN_PATH (
     if exist "%LOCALAPPDATA%\Programs\moai\moai.exe" set "MOAI_BIN_PATH=%LOCALAPPDATA%\Programs\moai\moai.exe"
 )
 if not defined MOAI_BIN_PATH if exist "%MOAI_STATE_FILE%" (
@@ -1038,7 +1050,11 @@ if defined SIG_SUBJECT echo   %YELLOW%[WARNING]%NC% Signer: %SIG_SUBJECT%
 exit /b 0
 
 :run_moai_installer
-REM Download and run MoAI-ADK installer from upstream main branch
+REM Download and run the MoAI-ADK v4 installer from the project's site.
+REM Upstream marks its Windows installer as not yet verified on Windows, and it never
+REM edits PATH: v4 is linked into %USERPROFILE%\.moai\path unless --install-dir is given.
+echo %YELLOW%[WARNING]%NC% The MoAI-ADK v4 Windows installer is marked "not verified" upstream.
+echo %BLUE%[INFO]%NC% It never edits PATH; add %USERPROFILE%\.moai\path to PATH to run moai from any folder.
 set "moai_tmp=%TEMP%\moai_install_%RANDOM%.ps1"
 curl -fsSL --ssl-no-revoke "%MOAI_INSTALL_URL%" -o "%moai_tmp%"
 if errorlevel 1 (
@@ -1550,7 +1566,7 @@ exit /b 0
 
 :get_latest_native_moai
 set "tmpfile=%TEMP%\moai_adk_version_%RANDOM%.tmp"
-powershell -NoProfile -Command "$ProgressPreference = 'SilentlyContinue'; $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $uri = 'https://api.github.com/repos/modu-ai/moai-adk/releases/latest?ts=' + $ts; $headers = @{ 'User-Agent'='agentic-cli-installer'; 'Accept'='application/vnd.github+json' }; try { $result = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers $headers -TimeoutSec 10 -ErrorAction Stop; if ($result -and $result.tag_name) { $tag = $result.tag_name; $tag = $tag -replace '^go-',''; $tag = $tag -replace '^v',''; Write-Output $tag } } catch { }" >"%tmpfile%" 2>nul
+powershell -NoProfile -Command "$ProgressPreference = 'SilentlyContinue'; $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $uri = 'https://api.github.com/repos/modu-ai/moai-adk/releases/latest?ts=' + $ts; $headers = @{ 'User-Agent'='agentic-cli-installer'; 'Accept'='application/vnd.github+json' }; try { $result = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers $headers -TimeoutSec 10 -ErrorAction Stop; if ($result -and $result.tag_name) { $tag = $result.tag_name; $tag = $tag -replace '^go-',''; $tag = $tag -replace '^moai-adk-v',''; $tag = $tag -replace '^v',''; Write-Output $tag } } catch { }" >"%tmpfile%" 2>nul
 if exist "%tmpfile%" (
     for /f "usebackq delims=" %%v in ("%tmpfile%") do (
         if not "%%v"=="" set "%outvar%=%%v"
@@ -1920,7 +1936,7 @@ if "%DEBUG%"=="1" (
     cls
 )
 call :print_banner_sep
-echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.18.0%NC%
+echo %CYAN%%BOLD%Agentic Coders CLI Installer%NC% %BOLD%v1.19.0%NC%
 echo Toggle: %CYAN%skip%NC% -^> %GREEN%install%NC%/%CYAN%upgrade%NC% -^> %RED%remove%NC%  Input: 1,3,5  Enter/P=proceed  Q=quit
 call :print_banner_sep
 echo.
@@ -3020,18 +3036,24 @@ if /I not "!HMS_CMP!"=="update" exit /b 0
 echo %YELLOW%[WARNING]%NC% moai !NEWEST_VER! is installed at !NEWEST_PATH!, but 'moai' currently runs !WINNER! ^(!WINNER_VER!^). The older copy shadows the new one on your PATH.
 if "%AUTO_YES%"=="1" goto hms_shadow_noninteractive
 set "HMS_REMOVE=N"
-set /p "HMS_REMOVE=  Remove the old shadowing copy at !WINNER!? [y/N]: "
+set /p "HMS_REMOVE=  Move the old shadowing copy at !WINNER! aside? [y/N]: "
 if /I "!HMS_REMOVE!"=="y" goto hms_shadow_remove
 if /I "!HMS_REMOVE!"=="yes" goto hms_shadow_remove
-echo   %BLUE%[INFO]%NC% Left the old copy in place. To remove it later: del "!WINNER!"
+echo   %BLUE%[INFO]%NC% Left the old copy in place. To move it aside later: ren "!WINNER!" "moai.v3-backup.exe"
 exit /b 0
 :hms_shadow_noninteractive
-echo %YELLOW%[WARNING]%NC% Non-interactive mode: not removing the shadow. To remove it manually: del "!WINNER!"
+echo %YELLOW%[WARNING]%NC% Non-interactive mode: not moving the shadow. To move it aside manually: ren "!WINNER!" "moai.v3-backup.exe"
 exit /b 0
 :hms_shadow_remove
-del /f /q "!WINNER!" >nul 2>nul
+REM Renamed in its own folder, never deleted (the v4 installer applies the same rule to a v3 moai).
+set "HMS_STAMP="
+for /f "delims=" %%s in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss" 2^>nul') do set "HMS_STAMP=%%s"
+if not defined HMS_STAMP set "HMS_STAMP=%RANDOM%%RANDOM%"
+for %%f in ("!WINNER!") do set "HMS_ASIDE=%%~nf.v3-backup-!HMS_STAMP!%%~xf"
+ren "!WINNER!" "!HMS_ASIDE!" >nul 2>nul
 if exist "!WINNER!" goto hms_shadow_remove_failed
-echo   %GREEN%[SUCCESS]%NC% Removed old shadowing copy at !WINNER!
+echo   %GREEN%[SUCCESS]%NC% Moved old shadowing copy aside ^(nothing deleted^): !WINNER! to !HMS_ASIDE!
+echo   %BLUE%[INFO]%NC% To undo: ren "!HMS_ASIDE!" "moai.exe" ^(run it in the same folder^)
 set "NEW_WINNER="
 for /f "delims=" %%p in ('where moai 2^>nul') do call :hms_set_new_winner "%%p"
 if not defined NEW_WINNER goto hms_shadow_removed_nopath
@@ -3045,7 +3067,7 @@ exit /b 0
 echo %YELLOW%[WARNING]%NC% moai is no longer on PATH after removal; open a new shell or check your PATH.
 exit /b 0
 :hms_shadow_remove_failed
-echo %YELLOW%[WARNING]%NC% Could not remove "!WINNER!" ^(permission?^). Remove it manually: del "!WINNER!"
+echo %YELLOW%[WARNING]%NC% Could not move "!WINNER!" aside ^(permission?^). Move it manually: ren "!WINNER!" "moai.v3-backup.exe"
 exit /b 0
 :hms_set_new_winner
 if not defined NEW_WINNER set "NEW_WINNER=%~1"

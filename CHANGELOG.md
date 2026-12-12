@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.0] - 2026-12-12
+
+### Fixed
+
+- **MoAI-ADK install and update failed with `curl: (22) ... 404`** (`install_coding_tools.sh`, `install_coding_tools.bat`): MoAI-ADK v4 (v4.2650.0, a Rust rewrite) removed `install.sh` / `install.ps1` from the repository's `main` branch. The installers now fetch `https://adk.mo.ai.kr/install.sh` and `https://adk.mo.ai.kr/install.ps1`.
+- **Menu showed the latest MoAI-ADK as `moai-adk-v4.2650.0`** (both installers): release tags are now `moai-adk-v<version>`; the prefix is stripped.
+
+### Changed
+
+- **v4 layout** (`install_coding_tools.sh`): v4 installs to `~/.moai/versions/<version>/` and links `moai` into `~/.local/bin` (passed as `--install-dir`; the upstream installer never edits PATH). The ownership marker prefers that link, and uninstall removes only the link and says where the files remain.
+- **No unattended v3 changes**: `--yes` is not forwarded to the upstream installer, so a v3 `moai` is renamed and the Go-era `~/.moai` is moved only when you answer yes at the upstream prompt.
+- **Shadowed older `moai` is moved aside, not deleted** (both installers): the prompt renames the old binary to `moai.v3-backup-<stamp>` and prints the undo command.
+- **Windows**: `%USERPROFILE%\.moai\path\moai.exe` is probed when `moai` is not on PATH, and a warning notes that upstream marks its Windows installer "not verified".
+
+### Notes
+
+- A v3 project needs `moai update` run once in its folder to move its `.moai/` (preview first; nothing is deleted). See upstream "Migrating from v3.x to v4.x".
+- `jq` and GitHub CLI are still installed as MoAI-ADK dependencies; whether v4 still needs them was not verified.
+- Verification: the Linux flow was exercised end to end in a scratch HOME (real v4.2650.0 download, link, version detection, shadow warning). The Windows changes were checked statically and one `for /f` fragment under cmd.exe; the Windows installer was not run.
+
 ## [1.18.0] - 2026-12-11
 
 ### Changed
@@ -23,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Linux/WSL & deployers**: `install_coding_tools.sh`, `setup.sh`, and `setup.bat` have no behavior changes (version sync only).
 
-> **Verification note:** The updated Windows flow in `install_coding_tools.bat` was statically verified only and has not yet been run on a real Windows machine.
+> **Verification note:** The owner ran this Windows flow from PowerShell 5.1 on a real Windows machine (menu, tool detection, a Codex install) and reported it working. The winget Node.js, `jq` and `gh` install paths were not exercised.
 
 ## [1.17.0] - 2026-12-06
 

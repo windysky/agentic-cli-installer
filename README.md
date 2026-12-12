@@ -1,4 +1,4 @@
-# Agentic CLI Installer v1.18.0
+# Agentic CLI Installer v1.19.0
 
 **Last Modified:** December 11, 2026
 
@@ -225,11 +225,17 @@ Backup location: ~/.local/bin.backup
 
 ## Change Log
 
+### v1.19.0 - December 12, 2026
+
+- **MoAI-ADK v4 install fixed**: the installers now fetch the v4 installer from `https://adk.mo.ai.kr/install.sh` (`install.ps1` on Windows); the old repository address returned 404. The menu shows `4.2650.0`, not `moai-adk-v4.2650.0`.
+- **Nothing of v3 is deleted**: the upstream installer renames a v3 `moai` and moves the old `~/.moai` into a backup only when you say yes. A shadowing older `moai` is moved aside (`.v3-backup-<stamp>`), never removed. Run `moai update` once in each v3 project to move its `.moai/`.
+- **v4 layout**: files live in `~/.moai/versions/<version>/`; the `moai` command is a link in `~/.local/bin`. Uninstall removes the link only.
+
 ### v1.18.0 - December 11, 2026
 
 - **Windows installer is now conda-free**: `install_coding_tools.bat` runs directly from PowerShell 5.1 or CMD without requiring conda. Node/npm are resolved from user/system installs while ignoring conda paths.
 - **Auto-install via `winget` with registry PATH refresh**: when Node.js is missing or older than the minimum (`22.9.0`), the Windows installer upgrades or installs Node.js LTS (`OpenJS.NodeJS.LTS`) via `winget`. `jq` (`jqlang.jq`) and `gh` (`GitHub.cli`) are now installed via `winget` instead of `conda-forge`, and `PATH` is refreshed from the Windows registry afterwards.
-- **Windows fixes**: fixed PowerShell parameter binding and `npm.cmd` invocation. (Statically verified only; not yet run on a real Windows machine.)
+- **Windows fixes**: fixed PowerShell parameter binding and `npm.cmd` invocation. (Run once by the owner on a real Windows machine from PowerShell 5.1: menu, detection and a Codex install worked; the winget Node.js, jq and gh paths were not exercised.)
 
 ### v1.17.0 - December 6, 2026
 

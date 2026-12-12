@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #############################################
-# Agentic Coders Installer v1.18.0
+# Agentic Coders Installer v1.19.0
 # Interactive installer for AI coding CLI tools
 #
 # Version history: v1.7.6 added security improvements, v1.7.12 fixed oh-my-opencode version detection
@@ -53,6 +53,19 @@ set -euo pipefail
 #         `conda install` into the active env (gh / jq) are skipped there. Leftover copies of
 #         an npm tool inside conda envs are reported and removable on consent [y/N].
 #         Windows .bat unchanged (still conda-scoped).
+# v1.19.0 MoAI-ADK v4 (Rust edition). The v4 installer lives at
+#         https://adk.mo.ai.kr/install.sh (the old raw.githubusercontent.com/.../main/
+#         install.sh now answers 404, which broke every moai-adk install/update). The
+#         release tag is now `moai-adk-v<version>`; the prefix is stripped so the menu
+#         shows 4.2650.0. v4 installs under ~/.moai/versions/<version>/ and links `moai`
+#         into ~/.local/bin (passed as --install-dir; PATH is never edited upstream).
+#         `--yes` is deliberately not forwarded to the upstream installer: it would
+#         rename a v3 `moai` and move the Go-era ~/.moai without asking. The recorded
+#         ownership marker prefers the new link, uninstall removes only that link, and
+#         the "older copy shadows the new one" prompt now MOVES the old copy aside
+#         (`.v3-backup-<UTC>`) instead of deleting it. A v3 project moves to v4 with
+#         `moai update` run in the project folder (preview first, nothing deleted).
+#         Windows .bat: same URL/tag fixes; see CHANGELOG.
 # v1.18.0 Version sync only (no Linux/WSL behavior change). Windows
 #         install_coding_tools.bat is now conda-free: runs from PowerShell 5.1
 #         or CMD, resolves user/system Node/npm while ignoring conda paths,
@@ -167,7 +180,12 @@ readonly MIN_NPM_VERSION="10.0.0"
 readonly STATE_DIR="$HOME/.local/share/agentic-cli-installer"
 readonly MOAI_STATE_FILE="$STATE_DIR/moai-adk.path"
 readonly CLAUDE_INSTALL_URL="https://claude.ai/install.sh"
-readonly MOAI_INSTALL_URL="https://raw.githubusercontent.com/modu-ai/moai-adk/main/install.sh"
+# MoAI-ADK v4 (Rust edition) bootstrapper. The old raw.githubusercontent.com/.../main/install.sh
+# address is gone (404); the project serves its installer from its own site.
+readonly MOAI_INSTALL_URL="https://adk.mo.ai.kr/install.sh"
+# Where the v4 installer places the `moai` command link (it never edits PATH itself).
+# ~/.local/bin is already on PATH for the other tools this installer manages.
+readonly MOAI_LINK_DIR="$HOME/.local/bin"
 readonly ANTIGRAVITY_INSTALL_URL="https://antigravity.google/cli/install.sh"
 # Note: the MoAI-ADK bootstrapper is fetched over TLS from GitHub. The MoAI-ADK
 # installer itself verifies the SHA-256 of the downloaded binary tarball against
@@ -561,6 +579,12 @@ verify_file_sha256() {
 record_moai_install_path() {
     local moai_bin
     moai_bin=$(command -v moai 2>/dev/null || true)
+    # Prefer the link the v4 installer just made in MOAI_LINK_DIR. A v3 `moai` that
+    # is still first on PATH must not become the "owned" binary: uninstall acts on
+    # the recorded path.
+    if [[ -L "$MOAI_LINK_DIR/moai" ]] && [[ "$(readlink -f "$MOAI_LINK_DIR/moai" 2>/dev/null)" == */versions/*/bin/moai ]]; then
+        moai_bin="$MOAI_LINK_DIR/moai"
+    fi
     if [[ -z "$moai_bin" ]]; then
         return 1
     fi
@@ -694,19 +718,24 @@ handle_moai_post_install() {
 
     # Never prompt-or-delete unattended.
     if [[ "$AUTO_YES" == true ]]; then
-        log_warning "Non-interactive mode: not removing the shadow. To remove it manually: rm -f \"${winner}\""
+        log_warning "Non-interactive mode: not moving the shadow. To move it aside manually: mv -- \"${winner}\" \"${winner}.v3-backup-<UTC>\""
         return 0
     fi
 
     # Prompt; empty / EOF / closed stdin defaults to No (fail safe), matching
-    # confirm_removals. Only an explicit y/yes removes the stale winner.
-    printf "Remove the old shadowing copy at %s? [y/N]: " "$winner"
+    # confirm_removals. Only an explicit y/yes moves the stale winner aside. It is
+    # renamed in its own folder, never deleted (the same rule the v4 installer
+    # applies to a v3 `moai`), and the undo command is printed.
+    local aside
+    aside="${winner}.v3-backup-$(date -u +%Y%m%dT%H%M%SZ)"
+    printf "Move the old shadowing copy at %s aside to %s? [y/N]: " "$winner" "$aside"
     local response=""
     read -r response || response=""
     case "$response" in
         [Yy]|[Yy][Ee][Ss])
-            if rm -f "$winner" 2>/dev/null; then
-                log_success "Removed old shadowing copy at ${winner}"
+            if mv -- "$winner" "$aside" 2>/dev/null; then
+                log_success "Moved old shadowing copy aside (nothing deleted): ${winner} -> ${aside}"
+                log_info "To undo: mv -- '${aside}' '${winner}'"
                 local new_winner="" new_ver=""
                 new_winner=$(command -v moai 2>/dev/null || true)
                 if [[ -n "$new_winner" ]]; then
@@ -717,11 +746,11 @@ handle_moai_post_install() {
                     log_warning "moai is no longer on PATH after removal; open a new shell or check your PATH."
                 fi
             else
-                log_warning "Could not remove ${winner} (permission?). Remove it manually: rm -f \"${winner}\""
+                log_warning "Could not move ${winner} aside (permission?). Move it manually: mv -- \"${winner}\" \"${aside}\""
             fi
             ;;
         *)
-            log_info "Left the old copy in place. To remove it later: rm -f \"${winner}\""
+            log_info "Left the old copy in place. To move it aside later: mv -- \"${winner}\" \"${aside}\""
             ;;
     esac
     return 0
@@ -1370,7 +1399,7 @@ run_moai_installer() {
     # Secure temporary file with restrictive permissions
     chmod 600 "$tmp" 2>/dev/null || true
 
-    # Download MoAI-ADK installer from upstream main branch.
+    # Download the MoAI-ADK installer from the project's site.
     # Integrity is provided by TLS to GitHub. The MoAI-ADK installer itself
     # verifies the SHA-256 of the downloaded binary tarball against a hash
     # committed to its release metadata, which is the check that actually
@@ -1381,7 +1410,14 @@ run_moai_installer() {
         return 1
     fi
 
-    if bash "$tmp"; then
+    # v4 places the binary under ~/.moai/versions/<version>/bin/moai and links the
+    # `moai` command into --install-dir. We pass ~/.local/bin so the link lands on
+    # PATH. --yes is NOT forwarded: with --yes the upstream script renames a v3
+    # `moai` and moves the Go-era ~/.moai without asking, and that choice stays
+    # the user's. At a terminal the upstream script asks; without one it treats
+    # those questions as "no" and prints the commands to run by hand.
+    mkdir -p "$MOAI_LINK_DIR" 2>/dev/null || true
+    if bash "$tmp" --install-dir "$MOAI_LINK_DIR"; then
         rm -f "$tmp"
         return 0
     fi
@@ -2125,6 +2161,7 @@ get_latest_version() {
                             tag=""
                         fi
                         tag=${tag#go-}
+                        tag=${tag#moai-adk-v}
                         tag=${tag#v}
                         if [[ -n "$tag" ]]; then
                             echo "$tag"
@@ -2644,7 +2681,7 @@ render_menu() {
     clear_screen
 
     print_box_header \
-        "Agentic Coders CLI Installer v1.18.0" \
+        "Agentic Coders CLI Installer v1.19.0" \
         "Toggle: skip->install/upgrade->remove | Input: 1,3,5 | Enter/P=proceed | Q=quit"
 
     print_section "MENU"
@@ -3513,12 +3550,22 @@ remove_tool() {
                     log_error "Missing MoAI ownership marker at $MOAI_STATE_FILE. Refusing unsafe uninstall."
                     return 1
                 fi
-                if [[ -e "$target" ]]; then
+                # v4 keeps its files under ~/.moai/versions/<version>/ and links the
+                # `moai` command to them. Only the link is removed here; the version
+                # folders and ~/.moai stay (nothing the user may rely on is deleted).
+                local moai_real=""
+                if [[ -L "$target" ]]; then
+                    moai_real=$(readlink -f "$target" 2>/dev/null || true)
+                fi
+                if [[ -e "$target" || -L "$target" ]]; then
                     if rm -f "$target"; then
-                        if [[ -e "$target" ]]; then
+                        if [[ -e "$target" || -L "$target" ]]; then
                             failed=true
                         else
                             removed=true
+                            if [[ "$moai_real" == */versions/*/bin/moai ]]; then
+                                log_info "Removed the moai command link only. The installed files remain in ${moai_real%/bin/moai}; delete that folder and ~/.moai yourself if you want them gone."
+                            fi
                         fi
                     else
                         failed=true
